@@ -7,6 +7,7 @@ export const TASKS = {
   robos: { label: 'Robôs de teste', maxMs: 10 * MIN },
   diario: { label: 'Diário e teste de mesa', maxMs: 10 * MIN },
   dados: { label: 'Atualização dos candles', maxMs: 30 * MIN },
+  varredura: { label: 'Varredura de papéis', maxMs: 6 * 60 * MIN },
   backup: { label: 'Backup do banco', maxMs: 36 * 60 * MIN },
 } as const;
 

@@ -186,6 +186,17 @@ export default function Dashboard() {
     setProfiles((ps) => ps.map((p) => (p.id === next.id ? next : p)));
     j('/api/profiles', 'PUT', next);
   };
+  // Papel escolhido na varredura: usa a aba dele, se já existir, ou cria uma no diário
+  const openSymbol = async (symbol: string) => {
+    setToolId(null);
+    const had = profiles.find((p) => p.market === 'b3' && p.symbol === symbol);
+    if (had) { setActiveId(had.id); return; }
+    const created: Profile = await (await j('/api/profiles', 'POST', { market: 'b3' })).json();
+    const next = { ...created, symbol, name: symbol, timeframe: '1d' };
+    await j('/api/profiles', 'PUT', next);
+    setProfiles((ps) => [...ps, next]);
+    setActiveId(next.id);
+  };
   const toggle = (id: string) => update({ indicators: profile!.indicators.includes(id) ? profile!.indicators.filter((x) => x !== id) : [...profile!.indicators, id] });
 
   return (
@@ -280,11 +291,11 @@ export default function Dashboard() {
       {rankHelp && profile && <RankingHelpModal symbol={profile.symbol} timeframe={profile.timeframe} onClose={() => setRankHelp(false)} />}
       {helpId && <IndicatorHelpModal id={helpId} onClose={() => setHelpId(null)} />}
       {tool && profile && (tool.modal ? (
-        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></Modal>
+        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></Modal>
       ) : (
         <section className="toolpanel">
           <header><b>{tool.title}</b><button aria-label="Fechar" onClick={() => setToolId(null)}>×</button></header>
-          <div className="toolbody"><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></div>
+          <div className="toolbody"><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></div>
         </section>
       ))}
       <nav className="rail" aria-label="Ferramentas">

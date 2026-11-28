@@ -105,3 +105,5 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .lg-ind { color:var(--mut); } .lg-ind b { color:var(--fg); } .lg-note { color:var(--mut); font-size:11px; margin-top:2px; }
 .suglevels { margin-top:4px; padding-top:6px; border-top:1px dashed var(--line); display:flex; flex-direction:column; gap:2px; }
 .health { padding: 8px 12px; background: #3d2b00; color: #f2cc60; border-bottom: 1px solid #9e6a03; }
+.robotform .check { display: flex; gap: 6px; align-items: center; align-self: end; padding-bottom: 8px; }
+.modal.wide td { vertical-align: top; }

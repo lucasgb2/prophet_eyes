@@ -13,6 +13,7 @@ import { latestSignal, signalBody, signalKey, signalTitle, validBells } from '..
 import { ensureSchema } from '../lib/schema';
 import { telegram } from '../lib/telegram';
 import { beat } from '../lib/heartbeat';
+import { setScanStatus, updateScan } from '../lib/scan-store';
 import type { TaskName } from '../lib/health';
 import type { Timeframe } from '../lib/types';
 import type { MarketId } from '../lib/markets';
@@ -155,7 +156,25 @@ async function historyTick() {
   } finally { historyBusy = false; }
 }
 
+/** Varredura: baixa o diário de todas as ações quando sai e recalcula os sinais. */
+let scanBusy = false, scanRetryAt = 0;
+async function scanTick() {
+  if (scanBusy || Date.now() < scanRetryAt) return;
+  scanBusy = true;
+  try {
+    await ensureSchema();
+    await updateScan();
+    await beat('varredura');
+  } catch (e) {
+    scanRetryAt = Date.now() + 3600_000; // a carga é grande: não repete a cada ciclo
+    console.error('varredura (tenta de novo em 1 h):', (e as Error).message);
+    await setScanStatus(null).catch(() => {});
+  } finally { scanBusy = false; }
+}
+
 console.log('worker iniciado');
+setInterval(scanTick, 10 * 60_000);
+scanTick();
 setInterval(() => historyTick().catch(console.error), 15_000); // só consulta o banco; baixa quando há pendência
 historyTick().catch(console.error);
 setInterval(() => newsBellTick().catch(console.error), INTERVAL_MS);

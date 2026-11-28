@@ -10,6 +10,7 @@ import RiskPanel from './RiskPanel';
 import JournalPanel from './JournalPanel';
 import RobotPanel from './RobotPanel';
 import ValidatePanel from './ValidatePanel';
+import ScanPanel from './ScanPanel';
 import type { IndicatorId } from '@/lib/indicators';
 
 /** Contexto repassado a cada ferramenta da barra lateral (a aba/ativo atual). */
@@ -22,6 +23,8 @@ export type ToolCtx = {
   candles: Candle[]; indicators: string[];
   /** A simulação publica as operações para o gráfico desenhar (null limpa). */
   onTrades?: (t: Trade[] | null) => void;
+  /** Abre um papel da B3 numa aba (usado pela varredura). */
+  onOpen?: (symbol: string) => void;
   /** Preenchimento vindo de um cartão de indicador (“Acompanhar”). */
   preset?: { symbol: string; indicator: IndicatorId; entry: number | null } | null;
 };
@@ -38,6 +41,13 @@ const svg = (d: ReactNode) => (
  * e acrescente um item aqui (id único, título, ícone e Panel). A barra e o painel deslizante são genéricos.
  */
 export const TOOLS: Tool[] = [
+  {
+    id: 'varredura',
+    title: 'Varredura de hoje',
+    modal: true,
+    icon: svg(<><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4M11 8v3l2 2" /></>),
+    Panel: ScanPanel,
+  },
   {
     id: 'telegram',
     title: 'Notificações (Telegram)',

@@ -44,9 +44,11 @@ async function* counted(stream: AsyncIterable<Uint8Array>, total: number, progre
   }
 }
 
-async function readYear(year: number, wanted: Set<string>, into: Map<string, HistRow[]>, progress: Progress) {
-  const res = await fetch(`${BASE()}/COTAHIST_A${year}.ZIP`, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10 * 60_000), cache: 'no-store' });
-  if (!res.ok || !res.body) throw new Error(`B3 respondeu ${res.status} para o histórico de ${year}`);
+/** Lê um arquivo da B3 (anual ou diário) linha a linha. false = o arquivo não existe (404). */
+export async function readB3Zip(file: string, onLine: (line: string) => void, progress: Progress = async () => {}): Promise<boolean> {
+  const res = await fetch(`${BASE()}/${file}`, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10 * 60_000), cache: 'no-store' });
+  if (res.status === 404) return false;
+  if (!res.ok || !res.body) throw new Error(`B3 respondeu ${res.status} para ${file}`);
   await progress(null);
   const body = counted(res.body as unknown as AsyncIterable<Uint8Array>, Number(res.headers.get('content-length')), progress);
   const source = Readable.from(zipBody(body));
@@ -57,10 +59,18 @@ async function readYear(year: number, wanted: Set<string>, into: Map<string, His
   for await (const line of createInterface({ input: inflate.setEncoding('latin1'), crlfDelay: Infinity })) {
     lines++;
     if (line.startsWith('99')) trailer = true;
+    onLine(line);
+  }
+  if (!trailer) throw new Error(`${file} veio incompleto (${lines} linhas)`);
+  return true;
+}
+
+async function readYear(year: number, wanted: Set<string>, into: Map<string, HistRow[]>, progress: Progress) {
+  const found = await readB3Zip(`COTAHIST_A${year}.ZIP`, (line) => {
     const r = parseLine(line, wanted);
     if (r) (into.get(r.symbol) ?? into.set(r.symbol, []).get(r.symbol)!).push(r);
-  }
-  if (!trailer) throw new Error(`histórico de ${year} veio incompleto (${lines} linhas)`);
+  }, progress);
+  if (!found) throw new Error(`B3 respondeu 404 para o histórico de ${year}`);
 }
 
 const daily = async (symbol: string) => (await pool.query(

@@ -102,3 +102,13 @@ CREATE TABLE robots (
 
 -- Última vez que cada tarefa (e o backup) deu certo; o vigia avisa quando uma para
 CREATE TABLE heartbeats (name TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, detail TEXT, alerted_at TIMESTAMPTZ);
+
+-- Diário de todas as ações da B3 (preços nominais) e o resultado da última varredura de sinais
+CREATE TABLE IF NOT EXISTS scan_daily (
+  symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL, open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION,
+  close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT,
+  PRIMARY KEY (symbol, ts));
+CREATE INDEX IF NOT EXISTS scan_daily_ts ON scan_daily (ts);
+CREATE TABLE IF NOT EXISTS scan_state (
+  id INT PRIMARY KEY, loaded BOOLEAN NOT NULL DEFAULT false, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
+  status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]');

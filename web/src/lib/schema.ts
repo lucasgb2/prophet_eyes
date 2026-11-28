@@ -68,6 +68,14 @@ async function run() {
         status TEXT NOT NULL DEFAULT 'running', state JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(), stopped_at TIMESTAMPTZ);
       CREATE TABLE IF NOT EXISTS heartbeats (name TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, detail TEXT, alerted_at TIMESTAMPTZ);
+      CREATE TABLE IF NOT EXISTS scan_daily (
+        symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL, open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION,
+        close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT,
+        PRIMARY KEY (symbol, ts));
+      CREATE INDEX IF NOT EXISTS scan_daily_ts ON scan_daily (ts);
+      CREATE TABLE IF NOT EXISTS scan_state (
+        id INT PRIMARY KEY, loaded BOOLEAN NOT NULL DEFAULT false, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
+        status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]');
       CREATE TABLE IF NOT EXISTS exchange_credentials (
         user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         exchange TEXT NOT NULL, env TEXT NOT NULL,
