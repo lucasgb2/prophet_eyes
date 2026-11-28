@@ -9,7 +9,7 @@ import { runRobots } from '../lib/robot-store';
 import { fmtPrice } from '../lib/markets';
 import { INDICATORS } from '../lib/indicators';
 import { alertKey, dedupeByTitle, groupMessage } from '../lib/news/alert-text';
-import { latestSignal, signalBody, signalKey, signalTitle, validBells } from '../lib/signal-watch';
+import { latestSignals, signalBody, signalKey, signalTitle } from '../lib/signal-watch';
 import { ensureSchema } from '../lib/schema';
 import { telegram } from '../lib/telegram';
 import { beat } from '../lib/heartbeat';
@@ -46,31 +46,31 @@ async function tick() {
 }
 
 /**
- * Sinos de indicadores: para cada usuário com Telegram e sinos ligados, confere o último candle de cada aba
- * e avisa uma vez por sinal (indicador + candle + direção). O registro em signal_sent é o que impede repetir.
+ * Sino de sinais: para cada usuário com Telegram e o sino ligado, confere o último candle de cada aba
+ * e manda uma mensagem com os indicadores que deram sinal. O registro em signal_sent é o que impede repetir.
  */
 async function signalTick() {
   await ensureSchema();
-  const users = (await pool.query(`SELECT id, telegram_chat_id, signal_bells FROM users WHERE telegram_chat_id IS NOT NULL AND jsonb_array_length(signal_bells) > 0`)).rows;
+  const users = (await pool.query(`SELECT id, telegram_chat_id FROM users WHERE telegram_chat_id IS NOT NULL AND signal_bell`)).rows;
   const cache = new Map<string, Awaited<ReturnType<typeof getCandles>>['candles'] | null>();
   for (const u of users) {
-    const bells = validBells(u.signal_bells);
     const tabs = (await pool.query('SELECT DISTINCT market, symbol, timeframe FROM profiles WHERE user_id=$1', [u.id])).rows;
     for (const t of tabs) {
       const ck = `${t.market}|${t.symbol}|${t.timeframe}`;
       if (!cache.has(ck)) cache.set(ck, await getCandles(t.symbol, t.timeframe as Timeframe, t.market as MarketId).then((r) => r.candles).catch((e) => { console.error('sinal', ck, (e as Error).message); return null; }));
       const candles = cache.get(ck);
       if (!candles?.length) continue;
-      for (const id of bells) {
-        try {
-          const f = latestSignal(candles, id, t.timeframe as Timeframe);
-          if (!f) continue;
-          const ins = await pool.query('INSERT INTO signal_sent(user_id,key) VALUES ($1,$2) ON CONFLICT DO NOTHING', [u.id, signalKey(ck, f)]);
-          if (!ins.rowCount) continue; // já avisado
-          const sent = await telegram(u.telegram_chat_id, `${signalTitle(t.symbol, t.timeframe, f)}${t.market === 'b3' ? '' : ` (${t.market})`}\n${signalBody(f)}`);
-          if (!sent) await pool.query('DELETE FROM signal_sent WHERE user_id=$1 AND key=$2', [u.id, signalKey(ck, f)]); // tenta de novo no próximo ciclo
-        } catch (e) { console.error('sinal', u.id, ck, id, e); }
-      }
+      try {
+        const fresh = [], keys: string[] = [];
+        for (const f of latestSignals(candles, t.timeframe as Timeframe)) {
+          const key = signalKey(ck, f);
+          if (!(await pool.query('INSERT INTO signal_sent(user_id,key) VALUES ($1,$2) ON CONFLICT DO NOTHING', [u.id, key])).rowCount) continue; // já avisado
+          fresh.push(f); keys.push(key);
+        }
+        if (!fresh.length) continue;
+        const sent = await telegram(u.telegram_chat_id, `${signalTitle(t.symbol, t.timeframe, fresh)}${t.market === 'b3' ? '' : ` (${t.market})`}\n${signalBody(fresh)}`).catch(() => false);
+        if (!sent) await pool.query('DELETE FROM signal_sent WHERE user_id=$1 AND key = ANY($2)', [u.id, keys]); // tenta de novo no próximo ciclo
+      } catch (e) { console.error('sinal', u.id, ck, e); }
     }
   }
   await pool.query("DELETE FROM signal_sent WHERE sent_at < now() - interval '30 days'");

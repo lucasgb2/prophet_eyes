@@ -49,7 +49,7 @@ export const INDICATOR_HELP: Record<IndicatorId, IndicatorHelp> = {
     what: 'Preço médio do dia ponderado pelo volume: mostra o preço “justo” em que a maior parte do dinheiro negociou. Reinicia a cada pregão.',
     read: 'Preço acima da VWAP indica que os compradores dominam o dia; abaixo, os vendedores. Costuma funcionar como suporte ou resistência durante o dia.',
     signal: 'Compra quando o preço cruza a VWAP de baixo para cima; venda quando cruza de cima para baixo.',
-    care: 'Faz mais sentido em timeframes curtos (intraday). Em candles diários ou maiores ela perde o sentido, porque reinicia a cada dia.',
+    care: 'Faz mais sentido em timeframes curtos (intraday). Em candles diários ou maiores ela perde o sentido, porque reinicia a cada dia; por isso fica desligada do diário para cima.',
   },
   stoch: {
     what: 'Mostra onde o preço fechou dentro da faixa de máxima e mínima dos últimos 14 candles, de 0 a 100. Tem duas linhas: %K (rápida) e %D (média dela, mais lenta).',

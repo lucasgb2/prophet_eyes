@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
+import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
 import { backtest, DEFAULT_OPTS, type BacktestOpts } from '@/lib/backtest';
 import type { ToolCtx } from './registry';
 
@@ -24,7 +24,8 @@ export default function SimulationPanel({ ctx }: { ctx: ToolCtx }) {
   const toggle = (id: IndicatorId) => set({ ids: o.ids.includes(id) ? o.ids.filter((x) => x !== id) : [...o.ids, id] });
   const num = (v: string) => (v === '' || !Number.isFinite(Number(v)) || Number(v) <= 0 ? null : Number(v));
 
-  const r = useMemo(() => (ctx.candles.length > 2 && o.ids.length ? backtest(ctx.candles, o) : null), [ctx.candles, o]);
+  const ids = useMemo(() => o.ids.filter((id) => availableOn(id, ctx.timeframe)), [o.ids, ctx.timeframe]);
+  const r = useMemo(() => (ctx.candles.length > 2 && ids.length ? backtest(ctx.candles, { ...o, ids }) : null), [ctx.candles, o, ids]);
   const { onTrades } = ctx;
   useEffect(() => { onTrades?.(r ? r.trades : null); return () => onTrades?.(null); }, [r, onTrades]);
 
@@ -37,8 +38,8 @@ export default function SimulationPanel({ ctx }: { ctx: ToolCtx }) {
         <h4>Simulação de {ctx.symbol} ({ctx.timeframe})</h4>
         <p className="muted">Entra na <b>abertura do candle seguinte</b> ao sinal de compra do indicador e sai conforme a regra abaixo. Só compra (long). Para swing, use o timeframe 1d.</p>
         <div className="muted">Indicadores</div>
-        <div className="chips">{INDICATOR_IDS.map((id) => <button key={id} className={o.ids.includes(id) ? 'on' : ''} onClick={() => toggle(id)}>{INDICATORS[id].label}</button>)}</div>
-        {o.ids.length > 1 && (
+        <div className="chips">{INDICATOR_IDS.filter((id) => availableOn(id, ctx.timeframe)).map((id) => <button key={id} className={o.ids.includes(id) ? 'on' : ''} onClick={() => toggle(id)}>{INDICATORS[id].label}</button>)}</div>
+        {ids.length > 1 && (
           <div className="row" style={{ marginTop: 8 }}>
             <select value={o.mode} onChange={(e) => set({ mode: e.target.value as 'any' | 'all' })}>
               <option value="any">entra se QUALQUER der compra</option>
@@ -61,7 +62,7 @@ export default function SimulationPanel({ ctx }: { ctx: ToolCtx }) {
           <label className="muted">Custo % <input type="number" min={0} step="any" value={o.costPct} onChange={(e) => set({ costPct: Math.max(0, Number(e.target.value) || 0) })} style={{ width: 64 }} /></label>
         </div>
       </section>
-      {!o.ids.length && <span className="muted">Escolha ao menos um indicador.</span>}
+      {!ids.length && <span className="muted">Escolha ao menos um indicador.</span>}
       {r && (
         <>
           <section>

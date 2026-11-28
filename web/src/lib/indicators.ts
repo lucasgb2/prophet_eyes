@@ -77,11 +77,16 @@ export function atr(c: Candle[], n = 14): Series {
   return out;
 }
 
+const brDay = (t: number) => Math.floor((t - 3 * 3600) / 86400);
+
+/** O VWAP reinicia a cada dia: do diário para cima ele é só o preço médio do próprio candle, e o cruzamento é ruído. */
+export const availableOn = (id: string, timeframe: string) => id !== 'vwap' || !['1d', '1wk', '1mo'].includes(timeframe);
+
 // VWAP reiniciado a cada dia de pregão (horário de Brasília). Em candles diários equivale ao preço típico.
 export function vwap(c: Candle[]): Series {
   let pv = 0, vol = 0, day = -1;
   return c.map((x) => {
-    const d = Math.floor((x.time - 3 * 3600) / 86400);
+    const d = brDay(x.time);
     if (d !== day) { day = d; pv = 0; vol = 0; }
     const tp = (x.high + x.low + x.close) / 3;
     pv += tp * x.volume; vol += x.volume;
@@ -195,7 +200,12 @@ export const INDICATORS: Record<IndicatorId, IndicatorDef> = {
     const d = donchian(c);
     return c.map((x, i) => (i < 1 || d.up[i - 1] === null ? 0 : x.close > d.up[i - 1]! ? 1 : x.close < d.lo[i - 1]! ? -1 : 0));
   } },
-  vwap: { id: 'vwap', label: 'VWAP (dia)', pane: 'price', signals: (c) => { const p = closes(c), v = vwap(c); return p.map((_, i) => cross(p, v, i)); } },
+  vwap: { id: 'vwap', label: 'VWAP (dia)', pane: 'price', signals: (c) => {
+    // sem dois candles no mesmo dia (diário ou maior) não há sinal: ver availableOn
+    if (!c.some((x, i) => i > 0 && brDay(x.time) === brDay(c[i - 1].time))) return c.map(() => 0);
+    const p = closes(c), v = vwap(c);
+    return p.map((_, i) => cross(p, v, i));
+  } },
   stoch: { id: 'stoch', label: 'Estocástico 14,3,3', pane: 'stoch', signals: (c) => {
     // %K cruza %D em sobrevenda (<20) = compra; em sobrecompra (>80) = venda
     const s = stochastic(c);

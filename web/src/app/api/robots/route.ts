@@ -3,7 +3,7 @@ import { pool } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { ensureSchema } from '@/lib/schema';
 import { getCandles } from '@/lib/candles';
-import { INDICATOR_IDS } from '@/lib/indicators';
+import { availableOn, INDICATOR_IDS } from '@/lib/indicators';
 import { marketOf, validSymbol } from '@/lib/markets';
 import { envOf } from '@/lib/binance';
 import { TIMEFRAMES } from '@/lib/types';
@@ -26,6 +26,7 @@ export const POST = wrap(async (req, uid) => {
   const b = await req.json().catch(() => ({}));
   const market = marketOf(b.market), symbol = String(b.symbol ?? '').toUpperCase();
   if (!market || !validSymbol(market, symbol) || !TIMEFRAMES.includes(b.timeframe) || !INDICATOR_IDS.includes(b.indicator)) return bad('papel, timeframe ou indicador inválido');
+  if (!availableOn(b.indicator, b.timeframe)) return bad('o VWAP só funciona em timeframes de minutos');
   if (!pos(b.capital)) return bad('informe o valor a simular');
   const stopPct = b.stopPct ?? null, gainPct = b.gainPct ?? null;
   if (stopPct != null && (!pos(stopPct) || stopPct >= 100)) return bad('stop loss % inválido');

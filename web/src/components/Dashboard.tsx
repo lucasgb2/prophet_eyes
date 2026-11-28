@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Chart, { type ChartOrder, type NewsMark } from './Chart';
 import SymbolInput from './SymbolInput';
 import MarketLogo from './MarketLogo';
+import AssetLogo from './AssetLogo';
 import Modal from './Modal';
 import HistoryBadge from './HistoryBadge';
 import HealthBanner from './HealthBanner';
@@ -15,7 +16,7 @@ import { useBinanceEnv } from './useBinanceEnv';
 import { useNewCandle } from './useNewCandle';
 import { useBinanceStream } from './useBinanceStream';
 import { MARKET_IDS, MARKETS, fmtPrice, type MarketId } from '@/lib/markets';
-import { INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
+import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
 import { triggerLevels } from '@/lib/levels';
 import { TIMEFRAMES, type Candle, type Timeframe } from '@/lib/types';
 import type { Suggestion } from '@/lib/suggest';
@@ -48,7 +49,7 @@ export default function Dashboard() {
   const [showNews, setShowNews] = useState(false); // marcar no gráfico os candles com notícia do papel
   const [newsMarks, setNewsMarks] = useState<NewsMark[]>([]);
   const [toolId, setToolId] = useState<string | null>(null);
-  const [preset, setPreset] = useState<{ symbol: string; indicator: IndicatorId; entry: number | null } | null>(null);
+  const [preset, setPreset] = useState<{ symbol: string; indicator: IndicatorId } | null>(null);
   const profile = profiles.find((p) => p.id === activeId);
   const [binEnv, , envReady] = useBinanceEnv();
   const dataEnv = profile?.market === 'binance' ? binEnv : 'production'; // B3 não tem ambiente de teste
@@ -166,12 +167,14 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planB3, freeB3, profile?.market, profile?.symbol, profile?.timeframe]);
   const toggleSignals = () => { const v = !signals; setSignals(v); try { localStorage.setItem('prophet_signals', v ? '1' : '0'); } catch {} };
+  // o VWAP continua salvo na aba, mas não é desenhado nem avaliado do diário para cima
+  const indicators = useMemo(() => (profile?.indicators ?? []).filter((id) => availableOn(id, profile!.timeframe)), [profile?.indicators, profile?.timeframe]);
   // Níveis de gatilho de cada indicador ligado ou sugerido: aparecem dentro do cartão do indicador
-  const levelIds = useMemo(() => [...new Set([...(profile?.indicators ?? []), ...sugg.map((x) => x.id)])].filter((x) => x in INDICATORS) as IndicatorId[], [profile?.indicators, sugg]);
+  const levelIds = useMemo(() => [...new Set([...indicators, ...sugg.map((x) => x.id)])].filter((x) => x in INDICATORS) as IndicatorId[], [indicators, sugg]);
   const levels = useMemo(() => (candles.length && profile ? triggerLevels(candles, levelIds) : []), [candles, levelIds]);
   const cards = [
     ...sugg.map((x) => ({ id: x.id as IndicatorId, label: x.label, s: x as Suggestion | null })),
-    ...(profile?.indicators ?? []).filter((id) => id in INDICATORS && !sugg.some((x) => x.id === id)).map((id) => ({ id: id as IndicatorId, label: INDICATORS[id as IndicatorId].label, s: null })),
+    ...indicators.filter((id) => id in INDICATORS && !sugg.some((x) => x.id === id)).map((id) => ({ id: id as IndicatorId, label: INDICATORS[id as IndicatorId].label, s: null })),
   ];
   const levelOf = (id: string) => levels.find((l) => l.id === id);
   const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
@@ -185,6 +188,14 @@ export default function Dashboard() {
     if (patch.market && patch.market !== profile.market) { next.symbol = MARKETS[patch.market].defaultSymbol; next.name = next.symbol; setCandles([]); setQuote(null); }
     setProfiles((ps) => ps.map((p) => (p.id === next.id ? next : p)));
     j('/api/profiles', 'PUT', next);
+  };
+  const closeTab = async (p: Profile) => {
+    if (!confirm(`Deseja realmente fechar a aba ${p.symbol} (${p.timeframe})?\n\nOs indicadores escolhidos nela são esquecidos e o sino deixa de acompanhar este papel por ela.`)) return;
+    const r = await j(`/api/profiles?id=${p.id}`, 'DELETE');
+    if (!r.ok) return;
+    const i = profiles.findIndex((x) => x.id === p.id), rest = profiles.filter((x) => x.id !== p.id);
+    setProfiles(rest);
+    if (p.id === activeId) setActiveId((rest[i] ?? rest[i - 1])?.id ?? null);
   };
   // Papel escolhido na varredura: usa a aba dele, se já existir, ou cria uma no diário
   const openSymbol = async (symbol: string) => {
@@ -202,50 +213,60 @@ export default function Dashboard() {
   return (
     <div className="app">
       <div className="main">
-        <div className="bar">
-          <b>Prophet</b><span className="grow" />
-          <button onClick={async () => { await j('/api/auth/logout', 'POST'); location.href = '/login'; }}>Sair</button>
-        </div>
-        <HealthBanner />
-        <div className="tabs">
-          {profiles.map((p) => <button key={p.id} className={p.id === activeId ? 'on' : ''} onClick={() => setActiveId(p.id)}>{p.symbol}</button>)}
-          <button aria-label="Nova aba" onClick={async () => { const p = await (await j('/api/profiles', 'POST', { market: profile?.market ?? 'b3' })).json(); setProfiles([...profiles, p]); setActiveId(p.id); }}>+</button>
-        </div>
-        {profile && (
-          <>
-            <div className="bar">
+        <div className="bar topbar">
+          <b className="brand">Prophet</b>
+          {profile && (
+            <>
               <select aria-label="Mercado" value={profile.market} onChange={(e) => update({ market: e.target.value as MarketId })}>
                 {MARKET_IDS.map((m) => <option key={m} value={m}>{MARKETS[m].label}</option>)}
               </select>
               <MarketLogo market={profile.market} />
               <SymbolInput symbol={profile.symbol} market={profile.market} env={dataEnv} onSelect={(s) => update({ symbol: s })} />
-              {TIMEFRAMES.map((t) => { const off = blocked(t, profile); return <button key={t} className={t === profile.timeframe ? 'on' : ''} disabled={off} title={off ? `Indisponível para ${profile.symbol} no seu plano da brapi (permitidos: ${planB3!.join(', ')})` : undefined} onClick={() => update({ timeframe: t })}>{t}</button>; })}
-              <span className="grow" />
               {profile.market === 'binance' && <span className={`envtag ${binEnv}`} title={binEnv === 'production' ? 'Ordens usam dinheiro real (muda no painel Operar)' : 'Ambiente de teste: sem dinheiro real (muda no painel Operar)'}>{binEnv === 'production' ? 'Produção' : 'Homologação'}</span>}
               <button className={live ? 'on' : ''} onClick={toggleLive} title={profile.market === 'b3' ? 'Cotação em tempo quase real via yfinance' : 'Preço e candle ao vivo por websocket da Binance (cai para consulta a cada 5 s se desconectar)'}>Preço real</button>
               {live && shown && <span><b>{fmtPrice(profile.market, profile.symbol, shown.price)}</b>{shown.changePct != null && <span style={{ color: shown.changePct >= 0 ? '#26a69a' : '#ef5350' }}> {shown.changePct >= 0 ? '+' : ''}{shown.changePct.toFixed(2)}%</span>}{viaWs && <span className="muted" title="Websocket da Binance conectado"> ●</span>}</span>}
               {profile.market === 'b3' && <HistoryBadge key={profile.symbol} symbol={profile.symbol} onReload={() => setReload((n) => n + 1)} />}
               {ordersErr && <span className="muted" style={{ color: '#f85149' }} title={ordersErr}>ordens indisponíveis: {ordersErr.slice(0, 70)}</span>}
               {live && !viaWs && quoteErr && <span className="muted" title={quoteErr}>cotação indisponível</span>}
-              <button onClick={async () => { await j(`/api/profiles?id=${profile.id}`, 'DELETE'); const rest = profiles.filter((p) => p.id !== profile.id); setProfiles(rest); setActiveId(rest[0]?.id ?? null); }}>Excluir aba</button>
-            </div>
-            <div className="bar">
-              <span className="muted">Indicadores:</span>
+            </>
+          )}
+          <span className="grow" />
+          <button onClick={async () => { await j('/api/auth/logout', 'POST'); location.href = '/login'; }}>Sair</button>
+        </div>
+        <HealthBanner />
+        <div className="tabs">
+          {profiles.map((p) => (
+            <div key={p.id} className={`tab${p.id === activeId ? ' on' : ''}`}>
+              <button className="tabname" aria-pressed={p.id === activeId} onClick={() => setActiveId(p.id)}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} /></button>
+              <button className="tabx" aria-label={`Fechar aba ${p.symbol}`} title="Fechar aba" onClick={() => closeTab(p)}>×</button>
+            </div>))}
+          <button className="tabadd" aria-label="Nova aba" title="Nova aba" onClick={async () => { const p = await (await j('/api/profiles', 'POST', { market: profile?.market ?? 'b3' })).json(); setProfiles([...profiles, p]); setActiveId(p.id); }}>+</button>
+        </div>
+        {profile && (
+          <>
+            <div className="bar toolbar">
+              <span className="seg" role="group" aria-label="Timeframe">
+                {TIMEFRAMES.map((t) => { const off = blocked(t, profile); return <button key={t} className={t === profile.timeframe ? 'on' : ''} disabled={off} title={off ? `Indisponível para ${profile.symbol} no seu plano da brapi (permitidos: ${planB3!.join(', ')})` : undefined} onClick={() => update({ timeframe: t })}>{t}</button>; })}
+              </span>
+              <span className="sep" />
+              <button className={`bell${notifier.on ? ' on' : ''}`} aria-pressed={notifier.on} aria-label="Avisar sinais" title={notifier.on ? (notifier.telegram ? 'Sino ligado: avisa quando qualquer indicador der sinal, no navegador e pelo Telegram (todas as suas abas). Clique para desligar.' : 'Sino ligado: avisa no navegador quando qualquer indicador der sinal. Para receber com o app fechado, cadastre seu chat no painel Telegram.') : 'Avisar quando qualquer indicador der sinal'} onClick={notifier.toggle}>{notifier.on ? '🔔 Avisando' : '🔕 Avisar'}</button>
               <button className={signals ? 'on' : ''} onClick={toggleSignals} title="Setas de compra/venda no gráfico para os indicadores ligados">Sinais no gráfico</button>
               <button className={showNews ? 'on' : ''} title="Marca no gráfico os candles com notícia do papel (lista no painel Notícias)" onClick={() => { const v = !showNews; setShowNews(v); try { localStorage.setItem('prophet_news', v ? '1' : '0'); } catch {} }}>Notícias no gráfico</button>
-              <span className="muted">|</span>
-              {INDICATOR_IDS.map((id) => (
-                <span className="indgrp" key={id}>
-                  <button className={profile.indicators.includes(id) ? 'on' : ''} onClick={() => toggle(id)}>{INDICATORS[id].label}</button>
-                  <button className={`help bell${notifier.on.includes(id) ? ' on' : ''}`} aria-pressed={notifier.on.includes(id)} aria-label={`Avisar sinais de ${INDICATORS[id].label}`} title={notifier.on.includes(id) ? 'Avisando sinais deste indicador (clique para desligar)' : 'Avisar no navegador, com som, quando este indicador der sinal'} onClick={() => notifier.toggle(id)}>{notifier.on.includes(id) ? '🔔' : '🔕'}</button>
-                  <button className="help" aria-label={`Como funciona: ${INDICATORS[id].label}`} title="Como funciona" onClick={() => setHelpId(id)}>?</button>
-                </span>))}
+              <span className="sep" />
+              {INDICATOR_IDS.map((id) => {
+                const off = !availableOn(id, profile.timeframe);
+                return (
+                  <span className="indgrp" key={id}>
+                    <button className={!off && profile.indicators.includes(id) ? 'on' : ''} disabled={off} title={off ? 'Só em timeframes de minutos' : undefined} onClick={() => toggle(id)}>{INDICATORS[id].label}</button>
+                    <button className="help" aria-label={`Como funciona: ${INDICATORS[id].label}`} title="Como funciona" onClick={() => setHelpId(id)}>?</button>
+                  </span>);
+              })}
               {notifier.note && <span className="muted">{notifier.note}</span>}
-              {notifier.on.length > 0 && <span className="muted">{notifier.telegram ? 'Sinos ligados: avisa também pelo Telegram, mesmo com o app fechado (todas as suas abas).' : 'Sinos ligados: cadastre seu chat no painel Telegram para receber também lá.'}</span>}
+              {notifier.on && !notifier.telegram && <span className="muted">Cadastre o Telegram para ser avisado com o app fechado.</span>}
             </div>
             <div className="workspace">
               <div className="panel chartcol">
-                {err ? <span style={{ color: '#f85149' }}>{err}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={profile.indicators} livePrice={live ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
+                {err ? <span style={{ color: '#f85149' }}>{err}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={indicators} livePrice={live ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
               </div>
               <aside className="panel suggest">
                 <div className="sughead"><b>Indicadores sugeridos</b><button className="help" aria-label="Como ler os indicadores sugeridos" title="Como ler os indicadores sugeridos" onClick={() => setRankHelp(true)}>?</button></div>
@@ -279,7 +300,7 @@ export default function Dashboard() {
                           {l.buy == null && l.sell == null && l.active === 0 && <div className="muted">Sem gatilho a ±15% do preço atual</div>}
                         </div>
                       )}
-                      <button className="follow" title="Abre a calculadora para gravar um teste de mesa com este indicador" onClick={() => { setPreset({ symbol: profile.symbol, indicator: id, entry: l?.buy ?? null }); setToolId('risco'); }}>Acompanhar</button>
+                      <button className="follow" title="Abre o robô de teste já com este indicador" onClick={() => { setPreset({ symbol: profile.symbol, indicator: id }); setToolId('robo'); }}>Acompanhar</button>
                     </div>);
                 })}
                 {!cards.length && <span className="muted">Sem dados suficientes de sinais.</span>}

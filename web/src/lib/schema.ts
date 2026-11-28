@@ -27,6 +27,10 @@ async function run() {
       ALTER TABLE profiles ADD COLUMN IF NOT EXISTS market TEXT NOT NULL DEFAULT 'b3';
       ALTER TABLE alerts ADD COLUMN IF NOT EXISTS market TEXT NOT NULL DEFAULT 'b3';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS signal_bells JSONB NOT NULL DEFAULT '[]';
+      -- sino único: nasce ligado para quem tinha algum dos sinos antigos (um por indicador)
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS signal_bell BOOLEAN;
+      UPDATE users SET signal_bell = jsonb_array_length(signal_bells) > 0 WHERE signal_bell IS NULL;
+      ALTER TABLE users ALTER COLUMN signal_bell SET DEFAULT false;
       CREATE TABLE IF NOT EXISTS signal_sent (
         user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         key TEXT NOT NULL, sent_at TIMESTAMPTZ NOT NULL DEFAULT now(),

@@ -56,11 +56,11 @@ export default function JournalPanel({ ctx }: { ctx: ToolCtx }) {
       {error && <p className="warn" role="alert">{error}</p>}
       <section>
         <h4>Registros</h4>
-        <div className="row">{(['all', 'test', 'real'] as const).map((f) => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{{ all: 'Todos', test: 'Teste', real: 'Real' }[f]}</button>)}</div>
-        {list == null ? <span className="muted">Carregando…</span> : !shown.length && <span className="muted">Nenhum registro. Para um teste de mesa, use “Acompanhar” num cartão de indicador ou na calculadora de risco.</span>}
+        {list?.some((e) => e.kind === 'test') && <div className="row">{(['all', 'test', 'real'] as const).map((f) => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{{ all: 'Todos', test: 'Teste', real: 'Real' }[f]}</button>)}</div>}
+        {list == null ? <span className="muted">Carregando…</span> : !shown.length && <span className="muted">Nenhum registro. Anote aqui o que você comprou e vendeu de verdade; para testar um indicador sem dinheiro, use o Robô de teste.</span>}
         {shown.map((e) => <Item key={e.id} e={e} onClose={(exitPrice) => send('/api/journal', 'PATCH', { id: e.id, exitPrice })} onDelete={() => { if (confirm(`Excluir o registro de ${e.symbol}?`)) send(`/api/journal?id=${e.id}`, 'DELETE'); }} />)}
       </section>
-      <p className="muted">O teste de mesa avança com os candles do app, mesmo com a tela fechada. Ele supõe execução no preço exato, o que na prática nem sempre acontece. Desdobramentos durante uma operação não são ajustados.</p>
+      <p className="muted">O diário só anota: nada é enviado à corretora. Desdobramentos durante uma operação não são ajustados.</p>
     </div>
   );
 }

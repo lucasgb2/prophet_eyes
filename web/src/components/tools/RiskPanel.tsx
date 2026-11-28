@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { parseNum, planPosition } from '@/lib/risk';
-import { atr, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
-import type { ExitRule } from '@/lib/journal';
+import { atr } from '@/lib/indicators';
 import { COST } from '@/lib/suggest';
 import { fmtPrice, pricePrecision, splitPair } from '@/lib/markets';
 import type { ToolCtx } from './registry';
@@ -22,10 +21,6 @@ function Calc({ ctx }: { ctx: ToolCtx }) {
   const [stop, setStop] = useState('');
   const [target, setTarget] = useState('');
   const [lot, setLot] = useState(1);
-  const [indicator, setIndicator] = useState<IndicatorId>(() => (ctx.indicators.find((i) => i in INDICATORS) as IndicatorId) ?? INDICATOR_IDS[0]);
-  const [exitRule, setExitRule] = useState<ExitRule>('signal');
-  const [note, setNote] = useState('');
-  const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null);
 
   // capital e risco ficam só neste navegador, separados por moeda
   const store = `prophet_risk_${currency}`;
@@ -35,14 +30,6 @@ function Calc({ ctx }: { ctx: ToolCtx }) {
   const save = (p: { capital?: string; risk?: string; lot?: number }) => {
     try { localStorage.setItem(store, JSON.stringify({ capital, risk, lot, ...p })); } catch {}
   };
-
-  // “Acompanhar” num cartão: traz o indicador e o preço de gatilho
-  const preset = ctx.preset?.symbol === symbol ? ctx.preset : null;
-  useEffect(() => {
-    if (!preset) return;
-    setIndicator(preset.indicator); setSaved(null);
-    setEntry(preset.entry != null ? preset.entry.toFixed(pricePrecision(market, preset.entry)).replace('.', ',') : '');
-  }, [preset, market]);
 
   const last = candles.at(-1)?.close;
   const price = entry.trim() ? parseNum(entry) : last ?? NaN;
@@ -54,16 +41,6 @@ function Calc({ ctx }: { ctx: ToolCtx }) {
   const range = candles.length >= 14 ? atr(candles).at(-1) ?? null : null;
   const stop2 = range != null && Number.isFinite(price) && price - 2 * range > 0 ? price - 2 * range : null;
   const risky = parseNum(risk) > 2;
-
-  const follow = async () => {
-    setSaved(null);
-    const r = await fetch('/api/journal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      kind: 'test', market, env: ctx.env, symbol, timeframe: ctx.timeframe, indicator, exitRule, note,
-      capital: parseNum(capital), riskPct: parseNum(risk), stopLoss: parseNum(stop), stopGain: parseNum(target) || null, step: b3 ? lot : 0.00001,
-    }) }).catch(() => null);
-    if (r?.ok) { setSaved({ ok: true, text: 'Gravado. Veja o andamento no Diário.' }); setNote(''); }
-    else setSaved({ ok: false, text: (await r?.json().catch(() => null))?.error ?? 'não foi possível gravar' });
-  };
 
   return (
     <div className="stack">
@@ -115,23 +92,6 @@ function Calc({ ctx }: { ctx: ToolCtx }) {
               {plan.limitedBy === 'capital' && <p className="muted">O stop loss está tão perto que a quantidade foi limitada pelo seu capital (sem alavancagem).</p>}
               {plan.rewardRisk != null && plan.rewardRisk < 1 && <p className="warn">O stop gain paga menos do que você arrisca.</p>}
             </>)}
-      </section>
-      <section>
-        <h4>Teste de mesa</h4>
-        <p className="muted">O app espera o indicador dar compra em {symbol} ({ctx.timeframe}), “entra” na abertura seguinte e acompanha até sair, sem dinheiro. A quantidade é recalculada no preço real de entrada.</p>
-        <label className="field">Indicador que dá a entrada
-          <select value={indicator} onChange={(e) => { setIndicator(e.target.value as IndicatorId); setSaved(null); }}>{INDICATOR_IDS.map((id) => <option key={id} value={id}>{INDICATORS[id].label}</option>)}</select>
-        </label>
-        <label className="field">Além dos stops, sair
-          <select value={exitRule} onChange={(e) => setExitRule(e.target.value as ExitRule)}>
-            <option value="signal">no sinal de venda do indicador</option>
-            <option value="bars">após 5 candles (como nos cartões)</option>
-          </select>
-        </label>
-        <label className="field">Anotação (opcional)<input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
-        <button className="on" disabled={!plan} onClick={follow}>Acompanhar</button>
-        {!plan && <span className="muted"> preencha capital, risco e stop loss</span>}
-        {saved && <p className={saved.ok ? 'muted' : 'warn'} role="status">{saved.text}</p>}
       </section>
       <p className="muted">A perda inclui {(COST * 100).toFixed(1).replace('.', ',')}% de custo. <b>Ela pode ser maior:</b> se o preço abrir abaixo do stop loss, a saída é no preço que houver. Impostos não entram. {b3 ? 'No fracionário, o código na corretora termina em F.' : 'A Binance pode arredondar a quantidade conforme as regras do par.'} Nada é enviado à corretora.</p>
     </div>

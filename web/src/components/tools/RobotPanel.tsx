@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
+import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
 import { equity, holdValue, type Robot } from '@/lib/robot';
 import { parseNum } from '@/lib/risk';
 import { fmtPrice, splitPair } from '@/lib/markets';
@@ -69,11 +69,14 @@ function Detail({ r }: { r: Robot }) {
 export default function RobotPanel({ ctx }: { ctx: ToolCtx }) {
   const [list, setList] = useState<Robot[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [indicator, setIndicator] = useState<IndicatorId>(() => (ctx.indicators.find((i) => i in INDICATORS) as IndicatorId) ?? INDICATOR_IDS[0]);
+  // “Acompanhar” num cartão abre o robô já com aquele indicador
+  const [wanted, setIndicator] = useState<IndicatorId>(() => (ctx.preset?.symbol === ctx.symbol ? ctx.preset.indicator : (ctx.indicators.find((i) => i in INDICATORS) as IndicatorId) ?? INDICATOR_IDS[0]));
   const [capital, setCapital] = useState('10000');
   const allowed = ctx.timeframes ?? TIMEFRAMES;
   const [chosen, setChosen] = useState(ctx.timeframe as Timeframe);
   const timeframe = allowed.includes(chosen) ? chosen : allowed[0]; // trocar de papel pode tirar o escolhido
+  const indicators = INDICATOR_IDS.filter((id) => availableOn(id, timeframe));
+  const indicator = indicators.includes(wanted) ? wanted : indicators[0];
   const [stop, setStop] = useState('');
   const [gain, setGain] = useState('');
   const [error, setError] = useState('');
@@ -104,7 +107,7 @@ export default function RobotPanel({ ctx }: { ctx: ToolCtx }) {
         <h4>Novo robô para {ctx.symbol}</h4>
         <div className="robotform">
           <label className="field">Timeframe<select value={timeframe} onChange={(e) => setChosen(e.target.value as Timeframe)}>{TIMEFRAMES.map((t) => <option key={t} value={t} disabled={!allowed.includes(t)}>{t}{allowed.includes(t) ? '' : ' (indisponível)'}</option>)}</select></label>
-          <label className="field">Indicador<select value={indicator} onChange={(e) => setIndicator(e.target.value as IndicatorId)}>{INDICATOR_IDS.map((id) => <option key={id} value={id}>{INDICATORS[id].label}</option>)}</select></label>
+          <label className="field">Indicador<select value={indicator} onChange={(e) => setIndicator(e.target.value as IndicatorId)}>{indicators.map((id) => <option key={id} value={id}>{INDICATORS[id].label}</option>)}</select></label>
           <label className="field">Valor simulado ({ctx.market === 'b3' ? 'R$' : splitPair(ctx.symbol).quote})<input inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></label>
           <label className="field">Stop loss % (opcional)<input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value)} /></label>
           <label className="field">Stop gain % (opcional)<input inputMode="decimal" value={gain} onChange={(e) => setGain(e.target.value)} /></label>

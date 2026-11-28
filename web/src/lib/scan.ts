@@ -1,6 +1,6 @@
 /** Varredura: quais ações da B3 deram sinal no último pregão. Funções puras sobre o arquivo diário da B3. */
 import { adjustSplits, parseLine, type HistRow } from './cotahist';
-import { INDICATORS, INDICATOR_IDS, type IndicatorId } from './indicators';
+import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from './indicators';
 import { evaluate } from './suggest';
 
 export type ScanRow = HistRow & { financial: number };
@@ -8,8 +8,7 @@ export type ScanRow = HistRow & { financial: number };
 export const MIN_CANDLES = 60;
 export const MIN_FINANCIAL = 1e6; // média diária mínima para entrar na varredura (R$)
 const LIQUIDITY_DAYS = 20;
-// O VWAP reinicia a cada dia: no diário ele é só o preço médio do próprio candle, e o cruzamento é ruído
-export const SCAN_IDS = INDICATOR_IDS.filter((id) => id !== 'vwap');
+export const SCAN_IDS = INDICATOR_IDS.filter((id) => availableOn(id, '1d'));
 
 /** Só ações e units do lote padrão (CODBDI 02): ficam de fora ETFs, FIIs, BDRs, fracionário e opções. */
 export function parseScanLine(l: string): ScanRow | null {

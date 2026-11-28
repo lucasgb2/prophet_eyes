@@ -5,7 +5,8 @@ CREATE TABLE users (
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   telegram_chat_id TEXT,
-  signal_bells JSONB NOT NULL DEFAULT '[]',   -- indicadores com sino ligado (aviso no navegador e no Telegram)
+  signal_bells JSONB NOT NULL DEFAULT '[]',   -- antigo (um sino por indicador); só serve para migrar
+  signal_bell BOOLEAN DEFAULT false,          -- avisar sinais no navegador e no Telegram
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
