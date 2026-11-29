@@ -69,7 +69,7 @@ export const TOOLS: Tool[] = [
   },
   {
     id: 'telegram',
-    help: { question: 'Como sou avisado?', text: 'Cadastre aqui o seu chat do Telegram, para receber os avisos mesmo com o app fechado, e crie alertas de preço ou de RSI.' },
+    help: { question: 'Como sou avisado?', text: 'Cadastre aqui o seu chat do Telegram, para receber os avisos mesmo com o app fechado, e crie alertas de preço ou de RSI. Às 8h30 dos dias de pregão chega um resumo da carteira e dos sinais.' },
     title: 'Notificações (Telegram)',
     icon: svg(<><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></>),
     Panel: TelegramPanel,

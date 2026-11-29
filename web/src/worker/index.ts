@@ -7,6 +7,7 @@ import { historyYears, importHistory, jumpedSymbols, pendingSymbols } from '../l
 import { refreshJournal } from '../lib/journal-store';
 import { runRobots } from '../lib/robot-store';
 import { checkStops } from '../lib/portfolio-store';
+import { sendSummaries } from '../lib/summary-store';
 import { fmtPrice } from '../lib/markets';
 import { INDICATORS } from '../lib/indicators';
 import { alertKey, dedupeByTitle, groupMessage } from '../lib/news/alert-text';
@@ -200,6 +201,15 @@ const stopTick = watched('stops', async () => {
 });
 setInterval(stopTick, INTERVAL_MS);
 stopTick();
+/** Resumo diário antes da abertura. */
+let summaryBusy = false;
+const summaryTick = watched('resumo', async () => {
+  if (summaryBusy) return;
+  summaryBusy = true;
+  try { await ensureSchema(); await sendSummaries(telegram); } finally { summaryBusy = false; }
+});
+setInterval(summaryTick, INTERVAL_MS);
+summaryTick();
 /** Robôs de teste: avança e avisa compras e vendas simuladas pelo Telegram. */
 let robotBusy = false;
 async function robotTick() {

@@ -124,3 +124,4 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .modal input.stopin { width:76px; } .modal tr.hitloss { background:#da36331f; } .modal td .row { margin:0; }
 .robotform .check { display: flex; gap: 6px; align-items: center; align-self: end; padding-bottom: 8px; }
 .modal.wide td { vertical-align: top; }
+.toolbody a { color:#58a6ff; }

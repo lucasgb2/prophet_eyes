@@ -11,13 +11,13 @@ test('tudo em dia não gera problema', () => {
 });
 
 test('cada tarefa tem o seu prazo', () => {
-  assert.deepEqual(names(assess(all(NOW - 20 * MIN), NOW, NOW)), ['alertas', 'sinais', 'robos', 'diario', 'stops']);
+  assert.deepEqual(names(assess(all(NOW - 20 * MIN), NOW, NOW)), ['alertas', 'sinais', 'robos', 'diario', 'stops', 'resumo']);
   assert.deepEqual(names(assess(all(NOW - 37 * 60 * MIN), NOW, NOW)), Object.keys(TASKS));
 });
 
 test('sem registro só vira problema depois do prazo contado do início', () => {
   assert.deepEqual(assess([], NOW, NOW - 5 * MIN), []);
-  assert.deepEqual(names(assess([], NOW, NOW - 31 * MIN)), ['alertas', 'sinais', 'robos', 'diario', 'stops', 'dados']);
+  assert.deepEqual(names(assess([], NOW, NOW - 31 * MIN)), ['alertas', 'sinais', 'robos', 'diario', 'stops', 'resumo', 'dados']);
 });
 
 test('linha sem ok_at (só marcada pelo vigia) conta como sem registro', () => {
