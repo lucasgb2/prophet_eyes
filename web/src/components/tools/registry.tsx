@@ -11,6 +11,7 @@ import JournalPanel from './JournalPanel';
 import RobotPanel from './RobotPanel';
 import ValidatePanel from './ValidatePanel';
 import ScanPanel from './ScanPanel';
+import PortfolioPanel from './PortfolioPanel';
 import type { IndicatorId } from '@/lib/indicators';
 
 /** Contexto repassado a cada ferramenta da barra lateral (a aba/ativo atual). */
@@ -25,6 +26,8 @@ export type ToolCtx = {
   onTrades?: (t: Trade[] | null) => void;
   /** Abre um papel da B3 numa aba (usado pela varredura). */
   onOpen?: (symbol: string) => void;
+  /** A carteira mudou (compra, venda ou stop): a tela principal confere de novo. */
+  onPortfolioChange?: () => void;
   /** Preenchimento vindo de um cartão de indicador (“Acompanhar”). */
   preset?: { symbol: string; indicator: IndicatorId } | null;
 };
@@ -47,6 +50,14 @@ export const TOOLS: Tool[] = [
     modal: true,
     icon: svg(<><circle cx="12" cy="12" r="9" /><path d="M9.2 9.2a2.8 2.8 0 0 1 5.5.8c0 1.9-2.7 2.3-2.7 3.8M12 17h.01" /></>),
     Panel: HelpPanel,
+  },
+  {
+    id: 'carteira',
+    title: 'Carteira e stops',
+    help: { question: 'Como estão as minhas posições?', text: 'Mostra as compras reais abertas no diário, com o preço de agora, a distância até o stop e quanto você perde se todos baterem. Avisa quando um stop é atingido. Dá para mudar os stops e registrar a venda. É um aviso, não uma ordem na corretora.' },
+    modal: true,
+    icon: svg(<><path d="M3 7a2 2 0 0 1 2-2h12v3M3 7v11a2 2 0 0 0 2 2h15V8H5a2 2 0 0 1-2-1Z" /><path d="M16 14h.01" /></>),
+    Panel: PortfolioPanel,
   },
   {
     id: 'varredura',

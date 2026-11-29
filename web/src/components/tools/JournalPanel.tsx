@@ -93,16 +93,18 @@ function Item({ e, onClose, onDelete }: { e: Entry; onClose: (price: number) => 
   );
 }
 
-function RealForm({ ctx, onSave }: { ctx: ToolCtx; onSave: (body: unknown) => Promise<boolean> }) {
+export function RealForm({ ctx, onSave, pickSymbol }: { ctx: ToolCtx; onSave: (body: unknown) => Promise<boolean>; /** Deixa trocar o papel (na carteira). */ pickSymbol?: boolean }) {
   const empty = { qty: '', entry: '', date: '', stop: '', gain: '', note: '' };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(empty);
+  const [typed, setTyped] = useState('');
+  const symbol = pickSymbol ? typed.trim().toUpperCase() : ctx.symbol;
   const field = (k: keyof typeof empty, label: string, type = 'text') => (
     <label className="field">{label}<input type={type} inputMode={type === 'text' && k !== 'note' ? 'decimal' : undefined} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>);
-  if (!open) return <button onClick={() => { setF(empty); setOpen(true); }}>Registrar operação real de {ctx.symbol}</button>;
+  if (!open) return <button onClick={() => { setF(empty); setTyped(ctx.symbol); setOpen(true); }}>{pickSymbol ? 'Registrar uma compra' : `Registrar operação real de ${ctx.symbol}`}</button>;
   const save = async () => {
     const ok = await onSave({
-      kind: 'real', market: ctx.market, symbol: ctx.symbol, qty: parseNum(f.qty), entryPrice: parseNum(f.entry),
+      kind: 'real', market: ctx.market, symbol, qty: parseNum(f.qty), entryPrice: parseNum(f.entry),
       entryTime: f.date ? Date.parse(`${f.date}T12:00:00-03:00`) / 1000 : undefined,
       stopLoss: f.stop.trim() ? parseNum(f.stop) : null, stopGain: f.gain.trim() ? parseNum(f.gain) : null, note: f.note,
     });
@@ -110,15 +112,16 @@ function RealForm({ ctx, onSave }: { ctx: ToolCtx; onSave: (body: unknown) => Pr
   };
   return (
     <section>
-      <h4>Compra real de {ctx.symbol}</h4>
+      <h4>Compra real de {symbol || '…'}</h4>
       <p className="muted">Anote o que você fez na corretora. Nada é enviado.</p>
+      {pickSymbol && <label className="field">Papel ({ctx.market === 'b3' ? 'B3' : 'Binance'}, o mercado da aba aberta)<input value={typed} onChange={(e) => setTyped(e.target.value)} /></label>}
       {field('qty', 'Quantidade')}
       {field('entry', 'Preço de compra')}
       {field('date', 'Data da compra (vazio = hoje)', 'date')}
       {field('stop', 'Stop loss (opcional)')}
       {field('gain', 'Stop gain (opcional)')}
       {field('note', 'Por que entrou')}
-      <div className="row"><button className="on" disabled={!(parseNum(f.qty) > 0 && parseNum(f.entry) > 0)} onClick={save}>Salvar</button><button onClick={() => setOpen(false)}>Cancelar</button></div>
+      <div className="row"><button className="on" disabled={!(symbol && parseNum(f.qty) > 0 && parseNum(f.entry) > 0)} onClick={save}>Salvar</button><button onClick={() => setOpen(false)}>Cancelar</button></div>
     </section>
   );
 }

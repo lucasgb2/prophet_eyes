@@ -6,6 +6,7 @@ import { pendingNews } from '../lib/news/alerts';
 import { historyYears, importHistory, jumpedSymbols, pendingSymbols } from '../lib/cotahist-import';
 import { refreshJournal } from '../lib/journal-store';
 import { runRobots } from '../lib/robot-store';
+import { checkStops } from '../lib/portfolio-store';
 import { fmtPrice } from '../lib/markets';
 import { INDICATORS } from '../lib/indicators';
 import { alertKey, dedupeByTitle, groupMessage } from '../lib/news/alert-text';
@@ -190,6 +191,15 @@ alertTick();
 const journalTick = watched('diario', () => ensureSchema().then(() => refreshJournal()));
 setInterval(journalTick, INTERVAL_MS);
 journalTick();
+/** Alerta de stop: confere o preço das compras reais abertas. */
+let stopBusy = false;
+const stopTick = watched('stops', async () => {
+  if (stopBusy) return;
+  stopBusy = true;
+  try { await ensureSchema(); await checkStops(telegram); } finally { stopBusy = false; }
+});
+setInterval(stopTick, INTERVAL_MS);
+stopTick();
 /** Robôs de teste: avança e avisa compras e vendas simuladas pelo Telegram. */
 let robotBusy = false;
 async function robotTick() {

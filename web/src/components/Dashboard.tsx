@@ -11,6 +11,8 @@ import { TOOLS } from './tools/registry';
 import IndicatorHelpModal from './IndicatorHelpModal';
 import RankingHelpModal from './RankingHelpModal';
 import { useSignalNotifier } from './useSignalNotifier';
+import { useStopNotifier } from './useStopNotifier';
+import { hitOf } from '@/lib/portfolio';
 import { useNewsNotifier } from './useNewsNotifier';
 import { useBinanceEnv } from './useBinanceEnv';
 import { useNewCandle } from './useNewCandle';
@@ -56,6 +58,8 @@ export default function Dashboard() {
   const q_env = `&env=${dataEnv}`;
   const notifier = useSignalNotifier(profile, dataEnv, envReady);
   useNewsNotifier();
+  const stops = useStopNotifier();
+  const hits = (stops.positions ?? []).filter((p) => hitOf(p));
   const tools = TOOLS.filter((t) => !t.markets || (profile && t.markets.includes(profile.market)));
   const tool = tools.find((t) => t.id === toolId);
 
@@ -234,6 +238,11 @@ export default function Dashboard() {
           <button onClick={async () => { await j('/api/auth/logout', 'POST'); location.href = '/login'; }}>Sair</button>
         </div>
         <HealthBanner />
+        {hits.length > 0 && (
+          <div className="stopbanner" role="alert">
+            {hits.map((p) => <span key={p.id}>{hitOf(p) === 'loss' ? '🛑' : '🎯'} <b>{p.symbol}</b> atingiu o {hitOf(p) === 'loss' ? 'stop loss' : 'stop gain'}</span>)}
+            <button onClick={() => setToolId('carteira')}>Ver carteira</button>
+          </div>)}
         <div className="tabs">
           {profiles.map((p) => (
             <div key={p.id} className={`tab${p.id === activeId ? ' on' : ''}`}>
@@ -312,11 +321,11 @@ export default function Dashboard() {
       {rankHelp && profile && <RankingHelpModal symbol={profile.symbol} timeframe={profile.timeframe} onClose={() => setRankHelp(false)} />}
       {helpId && <IndicatorHelpModal id={helpId} onClose={() => setHelpId(null)} />}
       {tool && profile && (tool.modal ? (
-        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></Modal>
+        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></Modal>
       ) : (
         <section className="toolpanel">
           <header><b>{tool.title}</b><button aria-label="Fechar" onClick={() => setToolId(null)}>×</button></header>
-          <div className="toolbody"><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></div>
+          <div className="toolbody"><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></div>
         </section>
       ))}
       <nav className="rail" aria-label="Ferramentas">

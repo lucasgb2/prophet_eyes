@@ -40,10 +40,19 @@ export const POST = wrap(async (req, uid) => {
   return NextResponse.json({ ok: true });
 });
 
-/** Encerra uma operação real com o preço em que ela foi de fato vendida. */
+/** Numa operação real aberta: encerra (com o preço em que foi de fato vendida) ou muda os stops. */
 export const PATCH = wrap(async (req, uid) => {
   const b = await req.json().catch(() => ({}));
-  if (!Number.isInteger(b.id) || !pos(b.exitPrice)) return bad('informe o preço de saída');
+  if (!Number.isInteger(b.id)) return bad('registro inválido');
+  if (b.exitPrice === undefined && (b.stopLoss !== undefined || b.stopGain !== undefined)) {
+    const stopLoss = b.stopLoss ?? null, stopGain = b.stopGain ?? null; // null apaga
+    if (stopLoss != null && !pos(stopLoss)) return bad('stop loss inválido');
+    if (stopGain != null && !pos(stopGain)) return bad('stop gain inválido');
+    if (stopLoss != null && stopGain != null && stopGain <= stopLoss) return bad('o stop gain precisa ficar acima do stop loss');
+    const u = await pool.query(`UPDATE journal SET stop_loss=$3, stop_gain=$4 WHERE id=$1 AND user_id=$2 AND kind='real' AND status='open'`, [b.id, uid, stopLoss, stopGain]);
+    return u.rowCount ? NextResponse.json({ ok: true }) : bad('registro não encontrado');
+  }
+  if (!pos(b.exitPrice)) return bad('informe o preço de saída');
   const r = await pool.query(
     `UPDATE journal SET status='closed', exit_price=$3, exit_time=$4, reason='encerrada por você' WHERE id=$1 AND user_id=$2 AND kind='real' AND status='open'`,
     [b.id, uid, b.exitPrice, pos(b.exitTime) ? b.exitTime : now()]);
