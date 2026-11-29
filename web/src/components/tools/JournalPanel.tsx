@@ -93,8 +93,10 @@ function Item({ e, onClose, onDelete }: { e: Entry; onClose: (price: number) => 
   );
 }
 
+const SETUPS = ['rompimento', 'correção na tendência', 'reversão', 'sinal de indicador', 'notícia', 'indicação de terceiros'];
+
 export function RealForm({ ctx, onSave, pickSymbol }: { ctx: ToolCtx; onSave: (body: unknown) => Promise<boolean>; /** Deixa trocar o papel (na carteira). */ pickSymbol?: boolean }) {
-  const empty = { qty: '', entry: '', date: '', stop: '', gain: '', note: '' };
+  const empty = { qty: '', entry: '', date: '', stop: '', gain: '', setup: '', note: '' };
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(empty);
   const [typed, setTyped] = useState('');
@@ -106,7 +108,7 @@ export function RealForm({ ctx, onSave, pickSymbol }: { ctx: ToolCtx; onSave: (b
     const ok = await onSave({
       kind: 'real', market: ctx.market, symbol, qty: parseNum(f.qty), entryPrice: parseNum(f.entry),
       entryTime: f.date ? Date.parse(`${f.date}T12:00:00-03:00`) / 1000 : undefined,
-      stopLoss: f.stop.trim() ? parseNum(f.stop) : null, stopGain: f.gain.trim() ? parseNum(f.gain) : null, note: f.note,
+      stopLoss: f.stop.trim() ? parseNum(f.stop) : null, stopGain: f.gain.trim() ? parseNum(f.gain) : null, setup: f.setup, note: f.note,
     });
     if (ok) setOpen(false);
   };
@@ -120,6 +122,10 @@ export function RealForm({ ctx, onSave, pickSymbol }: { ctx: ToolCtx; onSave: (b
       {field('date', 'Data da compra (vazio = hoje)', 'date')}
       {field('stop', 'Stop loss (opcional)')}
       {field('gain', 'Stop gain (opcional)')}
+      <label className="field">Tipo de entrada (o relatório separa o resultado por ele)
+        <input list="setups" placeholder="ex.: rompimento" value={f.setup} onChange={(e) => setF({ ...f, setup: e.target.value })} />
+      </label>
+      <datalist id="setups">{SETUPS.map((s) => <option key={s} value={s} />)}</datalist>
       {field('note', 'Por que entrou')}
       <div className="row"><button className="on" disabled={!(symbol && parseNum(f.qty) > 0 && parseNum(f.entry) > 0)} onClick={save}>Salvar</button><button onClick={() => setOpen(false)}>Cancelar</button></div>
     </section>

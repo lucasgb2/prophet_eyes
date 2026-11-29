@@ -93,6 +93,7 @@ CREATE TABLE journal (
   ref_time DOUBLE PRECISION, note TEXT, status TEXT NOT NULL, reason TEXT,
   signal_time DOUBLE PRECISION, entry_time DOUBLE PRECISION, entry_price DOUBLE PRECISION, qty DOUBLE PRECISION,
   exit_time DOUBLE PRECISION, exit_price DOUBLE PRECISION, last_price DOUBLE PRECISION,
+  initial_stop DOUBLE PRECISION, stop_late BOOLEAN NOT NULL DEFAULT false, stop_widened BOOLEAN NOT NULL DEFAULT false, setup TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
 CREATE TABLE robots (

@@ -34,9 +34,10 @@ export const POST = wrap(async (req, uid) => {
   if (b.kind !== 'real') return bad('só dá para registrar operações reais');
   if (!pos(b.qty) || !pos(b.entryPrice)) return bad('informe quantidade e preço de entrada');
   if (b.stopLoss != null && !pos(b.stopLoss)) return bad('stop loss inválido');
+  const setup = typeof b.setup === 'string' && b.setup.trim() ? b.setup.trim().toLowerCase().slice(0, 40) : null;
   await pool.query(
-    `INSERT INTO journal(user_id,kind,market,symbol,status,qty,entry_price,entry_time,stop_loss,stop_gain,note) VALUES ($1,'real',$2,$3,'open',$4,$5,$6,$7,$8,$9)`,
-    [uid, market, symbol, b.qty, b.entryPrice, pos(b.entryTime) ? b.entryTime : now(), b.stopLoss ?? null, stopGain, note]);
+    `INSERT INTO journal(user_id,kind,market,symbol,status,qty,entry_price,entry_time,stop_loss,initial_stop,stop_gain,note,setup) VALUES ($1,'real',$2,$3,'open',$4,$5,$6,$7::float8,$7::float8,$8,$9,$10)`,
+    [uid, market, symbol, b.qty, b.entryPrice, pos(b.entryTime) ? b.entryTime : now(), b.stopLoss ?? null, stopGain, note, setup]);
   return NextResponse.json({ ok: true });
 });
 
@@ -49,7 +50,12 @@ export const PATCH = wrap(async (req, uid) => {
     if (stopLoss != null && !pos(stopLoss)) return bad('stop loss inválido');
     if (stopGain != null && !pos(stopGain)) return bad('stop gain inválido');
     if (stopLoss != null && stopGain != null && stopGain <= stopLoss) return bad('o stop gain precisa ficar acima do stop loss');
-    const u = await pool.query(`UPDATE journal SET stop_loss=$3, stop_gain=$4 WHERE id=$1 AND user_id=$2 AND kind='real' AND status='open'`, [b.id, uid, stopLoss, stopGain]);
+    const u = await pool.query(// o stop inicial fica guardado para o relatório de desempenho; afastar ou apagar o stop fica marcado
+      `UPDATE journal SET stop_loss=$3::float8, stop_gain=$4,
+              initial_stop = COALESCE(initial_stop, $3::float8),
+              stop_late = stop_late OR (initial_stop IS NULL AND $3::float8 IS NOT NULL),
+              stop_widened = stop_widened OR (stop_loss IS NOT NULL AND ($3::float8 IS NULL OR $3::float8 < stop_loss))
+        WHERE id=$1 AND user_id=$2 AND kind='real' AND status='open'`, [b.id, uid, stopLoss, stopGain]);
     return u.rowCount ? NextResponse.json({ ok: true }) : bad('registro não encontrado');
   }
   if (!pos(b.exitPrice)) return bad('informe o preço de saída');

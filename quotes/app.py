@@ -37,6 +37,22 @@ def get_quote(symbol: str) -> dict:
     return data
 
 
+def get_history(symbol: str) -> dict:
+    """Fechamentos diários dos últimos 5 anos (usado para comparar o desempenho com o Ibovespa)."""
+    now = time.time()
+    with _lock:
+        hit = _cache.get("h:" + symbol)
+        if hit and now - hit[0] < 3600:
+            return hit[1]
+    table = yf.Ticker(symbol).history(period="5y", interval="1d")["Close"].dropna()
+    if table.empty:
+        raise ValueError("sem histórico")
+    data = {"symbol": symbol, "closes": [[day.strftime("%Y-%m-%d"), float(v)] for day, v in table.items()]}
+    with _lock:
+        _cache["h:" + symbol] = (now, data)
+    return data
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: dict):
         raw = json.dumps(body).encode()
@@ -50,6 +66,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/health":
             return self._send(200, {"ok": True})
+        if url.path == "/history":
+            if (parse_qs(url.query).get("symbol") or [""])[0] != "^BVSP":
+                return self._send(400, {"error": "só o índice ^BVSP"})
+            try:
+                return self._send(200, get_history("^BVSP"))
+            except Exception as e:
+                return self._send(502, {"error": f"falha ao obter histórico: {e}"})
         if url.path != "/quote":
             return self._send(404, {"error": "não encontrado"})
         symbol = (parse_qs(url.query).get("symbol") or [""])[0].upper()

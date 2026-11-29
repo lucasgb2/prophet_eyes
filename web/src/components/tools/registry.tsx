@@ -12,6 +12,7 @@ import RobotPanel from './RobotPanel';
 import ValidatePanel from './ValidatePanel';
 import ScanPanel from './ScanPanel';
 import PortfolioPanel from './PortfolioPanel';
+import PerformancePanel from './PerformancePanel';
 import type { IndicatorId } from '@/lib/indicators';
 
 /** Contexto repassado a cada ferramenta da barra lateral (a aba/ativo atual). */
@@ -96,6 +97,14 @@ export const TOOLS: Tool[] = [
     Panel: JournalPanel,
   },
   {
+    id: 'desempenho',
+    help: { question: 'Estou indo bem?', text: 'Mede as operações reais encerradas: resultado em múltiplos do risco, maior queda, se os stops foram respeitados, comparação com CDI e Ibovespa e o resultado por tipo de entrada. Com menos de 30 operações, ainda é cedo para concluir.' },
+    title: 'Desempenho',
+    modal: true,
+    icon: svg(<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
+    Panel: PerformancePanel,
+  },
+  {
     id: 'robo',
     help: { question: 'Continua funcionando daqui para a frente?', text: 'Compra e vende de mentira, sozinho, seguindo um indicador, com candles que ainda vão acontecer. Roda com o app fechado e avisa pelo Telegram. É a prova mais honesta, mas leva semanas ou meses.' },
     title: 'Robô de teste',
@@ -156,7 +165,7 @@ function HelpPanel() {
         <p><b>Calculadora ou diário?</b></p>
         <p className="muted">A calculadora é antes de comprar (quanto). O diário é depois (o que foi feito).</p>
         <p><b>Em que ordem usar?</b></p>
-        <p className="muted">Uma sugestão: varredura para achar o papel; simulação e teste fora da amostra para desconfiar do sinal; robô para observar um tempo; calculadora para o tamanho da compra; diário para registrar.</p>
+        <p className="muted">Uma sugestão: varredura para achar o papel; simulação e teste fora da amostra para desconfiar do sinal; robô para observar um tempo; calculadora para o tamanho da compra; diário para registrar; desempenho para julgar, depois de várias operações.</p>
         <p><b>Alguma delas recomenda comprar?</b></p>
         <p className="muted">Não. Todas descrevem regras e o que já aconteceu. A decisão é sua.</p>
       </section>

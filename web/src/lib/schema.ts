@@ -66,6 +66,12 @@ async function run() {
         signal_time DOUBLE PRECISION, entry_time DOUBLE PRECISION, entry_price DOUBLE PRECISION, qty DOUBLE PRECISION,
         exit_time DOUBLE PRECISION, exit_price DOUBLE PRECISION, last_price DOUBLE PRECISION,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+      -- desempenho: o stop que valia na entrada (o stop_loss pode mudar depois) e o tipo de entrada
+      ALTER TABLE journal ADD COLUMN IF NOT EXISTS initial_stop DOUBLE PRECISION;
+      ALTER TABLE journal ADD COLUMN IF NOT EXISTS stop_late BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE journal ADD COLUMN IF NOT EXISTS stop_widened BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE journal ADD COLUMN IF NOT EXISTS setup TEXT;
+      UPDATE journal SET initial_stop = stop_loss WHERE kind='real' AND initial_stop IS NULL AND stop_loss IS NOT NULL;
       CREATE TABLE IF NOT EXISTS robots (
         id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         market TEXT NOT NULL, env TEXT NOT NULL DEFAULT 'production', symbol TEXT NOT NULL, timeframe TEXT NOT NULL, indicator TEXT NOT NULL,
