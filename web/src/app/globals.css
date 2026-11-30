@@ -60,6 +60,7 @@ button.danger { background:#da3633; border-color:#da3633; color:#fff; } button.b
 .histstatus.locating, .histstatus.downloading { color:#d29922; }
 .envtag { padding:3px 8px; border-radius:10px; font-size:12px; font-weight:600; border:1px solid var(--line); }
 .envtag.testnet { color:#d29922; border-color:#d29922; } .envtag.production { color:#fff; background:#da3633; border-color:#da3633; }
+.latetag { color:#d29922; font-size:12px; font-weight:600; border:1px solid #d29922; border-radius:10px; padding:3px 8px; }
 button:disabled { opacity:.35; cursor:not-allowed; }
 /* Ajuda dos indicadores */
 .indgrp { display:inline-flex; align-items:stretch; }

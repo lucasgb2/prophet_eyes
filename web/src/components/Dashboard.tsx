@@ -20,6 +20,7 @@ import { useBinanceStream } from './useBinanceStream';
 import { MARKET_IDS, MARKETS, fmtPrice, type MarketId } from '@/lib/markets';
 import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
 import { triggerLevels } from '@/lib/levels';
+import { candleLabel, candlesLate } from '@/lib/stale';
 import { TIMEFRAMES, type Candle, type Timeframe } from '@/lib/types';
 import type { Suggestion } from '@/lib/suggest';
 import type { Trade } from '@/lib/backtest';
@@ -165,6 +166,12 @@ export default function Dashboard() {
   }, [market, symbol, dataEnv, envReady]);
   const shown: Quote | null = viaWs ? { price: stream.price!, changePct: stream.changePct } : quote;
 
+  // Candles atrasados (o provedor ainda não publicou): não desenha o preço de agora num candle antigo e avisa
+  const [, setClock] = useState(0);
+  useEffect(() => { const t = setInterval(() => setClock((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
+  const lateSince = profile && lastTime != null && candlesKey === `${key}|${reload}` && candlesLate(lastTime, profile.timeframe as Timeframe, Date.now() / 1000, MARKETS[profile.market].alwaysOpen)
+    ? candleLabel(lastTime, profile.timeframe as Timeframe) : null;
+
   // Aba B3 num timeframe que o plano não permite (salva antes, ou depois de aprender o limite): volta para o primeiro liberado
   useEffect(() => {
     if (profile && blocked(profile.timeframe, profile)) { const ok = TIMEFRAMES.find((t) => !blocked(t, profile)); if (ok) update({ timeframe: ok }); }
@@ -229,6 +236,7 @@ export default function Dashboard() {
               {profile.market === 'binance' && <span className={`envtag ${binEnv}`} title={binEnv === 'production' ? 'Ordens usam dinheiro real (muda no painel Operar)' : 'Ambiente de teste: sem dinheiro real (muda no painel Operar)'}>{binEnv === 'production' ? 'Produção' : 'Homologação'}</span>}
               <button className={live ? 'on' : ''} onClick={toggleLive} title={profile.market === 'b3' ? 'Cotação em tempo quase real via yfinance' : 'Preço e candle ao vivo por websocket da Binance (cai para consulta a cada 5 s se desconectar)'}>Preço real</button>
               {live && shown && <span><b>{fmtPrice(profile.market, profile.symbol, shown.price)}</b>{shown.changePct != null && <span style={{ color: shown.changePct >= 0 ? '#26a69a' : '#ef5350' }}> {shown.changePct >= 0 ? '+' : ''}{shown.changePct.toFixed(2)}%</span>}{viaWs && <span className="muted" title="Websocket da Binance conectado"> ●</span>}</span>}
+              {lateSince && !(live && viaWs) && <span className="latetag" role="status" title="O provedor dos candles ainda não publicou os mais recentes. O preço atual não é desenhado no gráfico até eles chegarem. Antes de operar, confira o preço na corretora.">⚠️ Candles só até {lateSince}</span>}
               {profile.market === 'b3' && <HistoryBadge key={profile.symbol} symbol={profile.symbol} onReload={() => setReload((n) => n + 1)} />}
               {ordersErr && <span className="muted" style={{ color: '#f85149' }} title={ordersErr}>ordens indisponíveis: {ordersErr.slice(0, 70)}</span>}
               {live && !viaWs && quoteErr && <span className="muted" title={quoteErr}>cotação indisponível</span>}
@@ -275,7 +283,7 @@ export default function Dashboard() {
             </div>
             <div className="workspace">
               <div className="panel chartcol">
-                {err ? <span style={{ color: '#f85149' }}>{err}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={indicators} livePrice={live ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
+                {err ? <span style={{ color: '#f85149' }}>{err}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={indicators} livePrice={live && !lateSince ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
               </div>
               <aside className="panel suggest">
                 <div className="sughead"><b>Indicadores sugeridos</b><button className="help" aria-label="Como ler os indicadores sugeridos" title="Como ler os indicadores sugeridos" onClick={() => setRankHelp(true)}>?</button></div>
