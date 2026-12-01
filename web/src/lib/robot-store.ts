@@ -1,6 +1,8 @@
 import { pool } from './db';
 import { getCandles } from './candles';
 import { INDICATORS } from './indicators';
+import { cacheSymbol } from './markets';
+import type { Candle } from './types';
 import { closedCount } from './journal';
 import { advance, checkDue, type Robot, type RobotEvent } from './robot';
 
@@ -14,6 +16,19 @@ export async function listRobots(userId: number): Promise<Robot[]> {
 }
 export async function getRobot(userId: number, id: number): Promise<Row | null> {
   return (await pool.query(`SELECT ${COLUMNS} FROM robots WHERE user_id=$1 AND id=$2`, [userId, id])).rows[0] ?? null;
+}
+
+const BEFORE = 60, MAX_CANDLES = 5000; // contexto antes da primeira operação e teto do que vai para a tela
+
+/** Candles guardados desde um pouco antes da primeira operação (ou da criação) do robô. */
+export async function robotCandles(r: Robot): Promise<Candle[]> {
+  const from = Math.min(r.createdAt, r.state.trades[0]?.entryTime ?? Infinity, r.state.position?.entryTime ?? Infinity);
+  const select = 'SELECT extract(epoch from ts)::float8 AS time, open, high, low, close, volume FROM candles WHERE symbol=$1 AND timeframe=$2';
+  const { rows } = await pool.query(
+    `SELECT * FROM ((${select} AND ts < to_timestamp($3) ORDER BY ts DESC LIMIT ${BEFORE})
+       UNION ALL (${select} AND ts >= to_timestamp($3) ORDER BY ts DESC LIMIT ${MAX_CANDLES})) x ORDER BY time`,
+    [cacheSymbol(r.market, r.symbol, r.env === 'testnet'), r.timeframe, from]);
+  return rows;
 }
 
 // Última consulta com dado novo de cada par da B3. Em memória: reiniciar o worker só faz consultar de novo.

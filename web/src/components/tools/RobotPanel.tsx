@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import SymbolInput from '../SymbolInput';
+import Modal from '../Modal';
+import RobotChart from './RobotChart';
 import { useBinanceEnv } from '../useBinanceEnv';
 import type { Suggestion } from '@/lib/suggest';
 import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
@@ -77,6 +79,7 @@ function Detail({ r }: { r: Robot }) {
 export default function RobotPanel({ ctx }: { ctx: ToolCtx }) {
   const [list, setList] = useState<Robot[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [charted, setCharted] = useState<Robot | null>(null); // robô com o gráfico aberto
   // a aba atual só preenche o formulário na abertura: daí em diante a escolha é feita aqui
   const [market, setMarket] = useState<MarketId>(ctx.market);
   const [symbol, setSymbol] = useState(ctx.symbol);
@@ -211,6 +214,7 @@ export default function RobotPanel({ ctx }: { ctx: ToolCtx }) {
                 <td style={{ color: color(holdOf(r)) }}>{pct(holdOf(r))}</td>
                 <td>{r.state.trades.length}</td>
                 <td>
+                  <button onClick={() => setCharted(r)}>Gráfico</button>{' '}
                   {r.status === 'running'
                     ? <button onClick={() => { if (confirm(`Parar o robô de ${r.symbol}? A posição simulada é encerrada e ele não volta a rodar.`)) send('/api/robots', 'PATCH', { id: r.id }); }}>Parar</button>
                     : <button onClick={() => { if (confirm(`Excluir o robô de ${r.symbol} e o histórico dele?`)) send(`/api/robots?id=${r.id}`, 'DELETE'); }}>Excluir</button>}
@@ -220,6 +224,10 @@ export default function RobotPanel({ ctx }: { ctx: ToolCtx }) {
         {!!list?.length && <p className="muted">Cada robô tem o <b>seu próprio saldo</b>: o que um ganha ou perde não muda os outros. <b>Robô</b> é o ganho ou a perda dele em % do capital. <b>Comprar e segurar</b> é quanto daria comprar o papel quando o robô foi ligado e não fazer mais nada: se o robô fica abaixo, o sinal não ajudou no período. Os dois contam o que ainda está comprado, pelo último preço, e valem até o último candle que o robô processou. Na B3, para poupar a cota da brapi, ele consulta uma vez por candle (no máximo a cada hora): o saldo e os avisos podem atrasar até esse tempo.</p>}
       </section>
       {current && <Detail r={current} />}
+      {charted && (
+        <Modal title={`${charted.symbol} · ${charted.timeframe} · ${label(charted)}`} wide onClose={() => setCharted(null)}>
+          <RobotChart id={charted.id} />
+        </Modal>)}
       <p className="muted">Desconta 0,1% de custo por operação; não considera impostos, falta de liquidez nem desdobramentos durante a posição. Poucas operações não provam nada, e entre muitos robôs algum se destaca por sorte.</p>
     </div>
   );

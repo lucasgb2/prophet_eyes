@@ -134,3 +134,4 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .robotview .robotform .field input, .robotview .robotform .field select { height:34px; } .robotform .combo input { width:100% !important; }
 .robotview .stack h4 { margin-top:4px; }
 .robotview table.robots { display:block; overflow-x:auto; } .robotview table.robots td { white-space:nowrap; }
+.robotchart { height:calc(85vh - 140px); min-height:260px; }
