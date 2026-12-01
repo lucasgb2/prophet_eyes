@@ -31,10 +31,12 @@ export type ToolCtx = {
   onPortfolioChange?: () => void;
   /** Preenchimento vindo de um cartão de indicador (“Acompanhar”). */
   preset?: { symbol: string; indicator: IndicatorId } | null;
+  /** O plano da brapi bloqueia este timeframe para este papel? */
+  blocked?: (tf: string, p: { market: string; symbol: string }) => boolean;
 };
 
 /** `markets`: em quais mercados a ferramenta aparece (ausente = todos). */
-export type Tool = { id: string; title: string; icon: ReactNode; /** Texto da ajuda (“?”): a pergunta que a ferramenta responde e como. */ help?: { question: string; text: ReactNode }; markets?: MarketId[]; /** Abre numa janela larga em vez do painel lateral. */ modal?: boolean; Panel: ComponentType<{ ctx: ToolCtx }> };
+export type Tool = { id: string; title: string; icon: ReactNode; /** Texto da ajuda (“?”): a pergunta que a ferramenta responde e como. */ help?: { question: string; text: ReactNode }; markets?: MarketId[]; /** Abre numa janela larga em vez do painel lateral. */ modal?: boolean; /** Ocupa a tela principal, numa aba própria ao lado das abas dos papéis. */ tab?: boolean; Panel: ComponentType<{ ctx: ToolCtx }> };
 
 const svg = (d: ReactNode) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
@@ -106,9 +108,9 @@ export const TOOLS: Tool[] = [
   },
   {
     id: 'robo',
-    help: { question: 'Continua funcionando daqui para a frente?', text: 'Compra e vende de mentira, sozinho, seguindo um indicador, com candles que ainda vão acontecer. Roda com o app fechado e avisa pelo Telegram. É a prova mais honesta, mas leva semanas ou meses.' },
+    help: { question: 'Continua funcionando daqui para a frente?', text: 'Compra e vende de mentira, sozinho, seguindo um indicador, com candles que ainda vão acontecer. Roda com o app fechado e avisa pelo Telegram. É a prova mais honesta, mas leva semanas ou meses. Abre na aba Robôs, onde se escolhe o mercado, o papel e os indicadores.' },
     title: 'Robô de teste',
-    modal: true,
+    tab: true,
     icon: svg(<><rect x="4" y="8" width="16" height="11" rx="2" /><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6M2 13h2M20 13h2" /></>),
     Panel: RobotPanel,
   },
@@ -154,7 +156,7 @@ function HelpPanel() {
         <ul>
           <li><b>Sino de sinais:</b> um só para tudo. Ligado, avisa quando qualquer indicador der sinal: no navegador, para a aba que está aberta; pelo Telegram, para todas as abas, mesmo com o app fechado.</li>
           <li><b>Indicadores:</b> ligam e desligam os desenhos no gráfico. O “?” ao lado explica cada um. O VWAP só existe em timeframes de minutos.</li>
-          <li><b>Indicadores sugeridos:</b> quanto as compras de cada um superaram, no passado, comprar em um candle qualquer. “Aplicar” liga no gráfico; “Acompanhar” abre o robô de teste com ele.</li>
+          <li><b>Indicadores sugeridos:</b> quanto as compras de cada um superaram, no passado, comprar em um candle qualquer. “Aplicar” liga no gráfico; “Acompanhar” abre a aba Robôs já com ele.</li>
           <li><b>Preço real:</b> atualiza o último candle ao vivo.</li>
         </ul>
       </section>

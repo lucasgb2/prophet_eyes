@@ -1,4 +1,5 @@
 /** Robô de teste: opera sozinho os sinais de um indicador, sem dinheiro. Funções puras. */
+import { PERIOD_S } from './next-candle';
 import { COST } from './suggest';
 import type { Candle, Timeframe } from './types';
 import type { MarketId } from './markets';
@@ -42,10 +43,23 @@ export type Robot = {
 };
 
 export const MAX_TRADES = 500;
+/** Robôs por usuário, contando os parados que ainda não foram excluídos. */
+export const MAX_ROBOTS = 50;
 const MAX_CURVE = 500;
 
 export const initialState = (capital: number, lastClosed: number): RobotState =>
   ({ cash: capital, position: null, pending: null, lastClosed, firstPrice: null, lastPrice: null, trades: [], peak: capital, maxDrawdownPct: 0, curve: [] });
+
+const CHECK_MARGIN_S = 90; // folga para o provedor publicar o candle que acabou de fechar
+/**
+ * Hora de o robô da B3 consultar a brapi de novo? Uma vez por candle, logo depois da virada (a cota é limitada).
+ * Do diário para cima, uma vez por hora, para a execução na abertura e o stop não esperarem um dia inteiro.
+ */
+export function checkDue(lastRunS: number | undefined, tf: Timeframe, nowS: number): boolean {
+  if (lastRunS == null) return true;
+  const every = Math.min(PERIOD_S[tf], 3600), slot = (t: number) => Math.floor((t - CHECK_MARGIN_S) / every);
+  return slot(nowS) > slot(lastRunS);
+}
 
 export const equity = (s: RobotState) => s.cash + (s.position && s.lastPrice != null ? s.position.qty * s.lastPrice : 0);
 export const holdValue = (s: RobotState, capital: number) => (s.firstPrice && s.lastPrice != null ? capital * (s.lastPrice / s.firstPrice - COST) : capital);

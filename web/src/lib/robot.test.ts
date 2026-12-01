@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advance, equity, holdValue, initialState, stopRobot, type RobotConfig } from './robot';
+import { advance, checkDue, equity, holdValue, initialState, stopRobot, type RobotConfig } from './robot';
 import type { Candle } from './types';
 
 const c = (i: number, open: number, close = open, high = Math.max(open, close), low = Math.min(open, close)): Candle => ({ time: i, open, close, high, low, volume: 1 });
@@ -37,4 +37,19 @@ test('parar vende pelo último preço; saldo pequeno não compra', () => {
   const s = stopRobot(run(3).state, 9);
   assert.equal(s.position, null); assert.equal(s.trades[0].reason, 'robô parado');
   assert.equal(run(3, 3, initialState(5, 1)).events.length, 0);
+});
+
+test('na B3 consulta uma vez por candle, depois da folga; do diário para cima, de hora em hora', () => {
+  const t = 900 * 1000; // virada de um candle de 15 min
+  assert.equal(checkDue(undefined, '15m', t), true);
+  assert.equal(checkDue(t + 100, '15m', t + 800), false);
+  assert.equal(checkDue(t + 100, '15m', t + 900 + 60), false); // ainda na folga
+  assert.equal(checkDue(t + 100, '15m', t + 900 + 100), true);
+  const h = 3600 * 500;
+  assert.equal(checkDue(h + 100, '1d', h + 3000), false);
+  assert.equal(checkDue(h + 100, '1d', h + 3700), true);
+  // um pregão de 9 h com o worker rodando a cada minuto
+  let last: number | undefined, n = 0;
+  for (let s = t; s < t + 9 * 3600; s += 60) if (checkDue(last, '15m', s)) { last = s; n++; }
+  assert.ok(n >= 36 && n <= 37, String(n));
 });

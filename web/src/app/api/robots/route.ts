@@ -8,12 +8,11 @@ import { marketOf, validSymbol } from '@/lib/markets';
 import { envOf } from '@/lib/binance';
 import { TIMEFRAMES } from '@/lib/types';
 import { closedCount } from '@/lib/journal';
-import { initialState, stopRobot } from '@/lib/robot';
+import { initialState, MAX_ROBOTS, stopRobot } from '@/lib/robot';
 import { getRobot, listRobots } from '@/lib/robot-store';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_ROBOTS = 20;
 const wrap = (fn: (req: Request, uid: number) => Promise<Response>) => async (req: Request) => {
   try { const uid = await requireUser(); await ensureSchema(); return await fn(req, uid); } catch (e) { if (e instanceof Response) return e; throw e; }
 };

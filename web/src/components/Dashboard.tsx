@@ -52,7 +52,9 @@ export default function Dashboard() {
   const [showNews, setShowNews] = useState(false); // marcar no gráfico os candles com notícia do papel
   const [newsMarks, setNewsMarks] = useState<NewsMark[]>([]);
   const [toolId, setToolId] = useState<string | null>(null);
-  const [preset, setPreset] = useState<{ symbol: string; indicator: IndicatorId } | null>(null);
+  // aba Robôs: fica montada depois de aberta, para não perder o que foi escolhido; `n` recomeça o formulário (“Acompanhar”)
+  const [view, setView] = useState<'chart' | 'robots'>('chart');
+  const [robots, setRobots] = useState<{ n: number; preset: { symbol: string; indicator: IndicatorId } | null; from: { market: MarketId; symbol: string; timeframe: string } } | null>(null);
   const profile = profiles.find((p) => p.id === activeId);
   const [binEnv, , envReady] = useBinanceEnv();
   const dataEnv = profile?.market === 'binance' ? binEnv : 'production'; // B3 não tem ambiente de teste
@@ -210,7 +212,7 @@ export default function Dashboard() {
   };
   // Papel escolhido na varredura: usa a aba dele, se já existir, ou cria uma no diário
   const openSymbol = async (symbol: string) => {
-    setToolId(null);
+    setToolId(null); setView('chart');
     const had = profiles.find((p) => p.market === 'b3' && p.symbol === symbol);
     if (had) { setActiveId(had.id); return; }
     const created: Profile = await (await j('/api/profiles', 'POST', { market: 'b3' })).json();
@@ -221,12 +223,20 @@ export default function Dashboard() {
   };
   const toggle = (id: string) => update({ indicators: profile!.indicators.includes(id) ? profile!.indicators.filter((x) => x !== id) : [...profile!.indicators, id] });
 
+  const openRobots = (indicator?: IndicatorId) => {
+    const from = profile ? { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe } : { market: 'b3' as MarketId, symbol: MARKETS.b3.defaultSymbol, timeframe: '1d' };
+    setRobots((r) => (r && !indicator ? r : { n: (r?.n ?? 0) + 1, preset: indicator ? { symbol: from.symbol, indicator } : null, from }));
+    setView('robots'); setToolId(null);
+  };
+  const ctx = profile && { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) };
+  const RobotView = TOOLS.find((t) => t.tab)!.Panel;
+
   return (
     <div className="app">
       <div className="main">
         <div className="bar topbar">
           <b className="brand">Prophet</b>
-          {profile && (
+          {profile && view === 'chart' && (
             <>
               <select aria-label="Mercado" value={profile.market} onChange={(e) => update({ market: e.target.value as MarketId })}>
                 {MARKET_IDS.map((m) => <option key={m} value={m}>{MARKETS[m].label}</option>)}
@@ -252,14 +262,21 @@ export default function Dashboard() {
             <button onClick={() => setToolId('carteira')}>Ver carteira</button>
           </div>)}
         <div className="tabs">
+          <div className={`tab${view === 'robots' ? ' on' : ''}`}>
+            <button className="tabname" aria-pressed={view === 'robots'} onClick={() => openRobots()}>🤖 Robôs</button>
+          </div>
           {profiles.map((p) => (
-            <div key={p.id} className={`tab${p.id === activeId ? ' on' : ''}`}>
-              <button className="tabname" aria-pressed={p.id === activeId} onClick={() => setActiveId(p.id)}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} /></button>
+            <div key={p.id} className={`tab${view === 'chart' && p.id === activeId ? ' on' : ''}`}>
+              <button className="tabname" aria-pressed={view === 'chart' && p.id === activeId} onClick={() => { setActiveId(p.id); setView('chart'); }}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} /></button>
               <button className="tabx" aria-label={`Fechar aba ${p.symbol}`} title="Fechar aba" onClick={() => closeTab(p)}>×</button>
             </div>))}
-          <button className="tabadd" aria-label="Nova aba" title="Nova aba" onClick={async () => { const p = await (await j('/api/profiles', 'POST', { market: profile?.market ?? 'b3' })).json(); setProfiles([...profiles, p]); setActiveId(p.id); }}>+</button>
+          <button className="tabadd" aria-label="Nova aba" title="Nova aba" onClick={async () => { const p = await (await j('/api/profiles', 'POST', { market: profile?.market ?? 'b3' })).json(); setProfiles([...profiles, p]); setActiveId(p.id); setView('chart'); }}>+</button>
         </div>
-        {profile && (
+        {robots && (
+          <div className="robotview" hidden={view !== 'robots'}>
+            <RobotView key={robots.n} ctx={{ ...robots.from, candles: [], indicators: [], preset: robots.preset, blocked }} />
+          </div>)}
+        {profile && view === 'chart' && (
           <>
             <div className="bar toolbar">
               <span className="seg" role="group" aria-label="Timeframe">
@@ -317,7 +334,7 @@ export default function Dashboard() {
                           {l.buy == null && l.sell == null && l.active === 0 && <div className="muted">Sem gatilho a ±15% do preço atual</div>}
                         </div>
                       )}
-                      <button className="follow" title="Abre o robô de teste já com este indicador" onClick={() => { setPreset({ symbol: profile.symbol, indicator: id }); setToolId('robo'); }}>Acompanhar</button>
+                      <button className="follow" title="Abre a aba Robôs já com este indicador" onClick={() => openRobots(id)}>Acompanhar</button>
                     </div>);
                 })}
                 {!cards.length && <span className="muted">Sem dados suficientes de sinais.</span>}
@@ -328,17 +345,17 @@ export default function Dashboard() {
       </div>
       {rankHelp && profile && <RankingHelpModal symbol={profile.symbol} timeframe={profile.timeframe} onClose={() => setRankHelp(false)} />}
       {helpId && <IndicatorHelpModal id={helpId} onClose={() => setHelpId(null)} />}
-      {tool && profile && (tool.modal ? (
-        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></Modal>
+      {tool?.Panel && ctx && (tool.modal ? (
+        <Modal title={tool.title} wide onClose={() => setToolId(null)}><tool.Panel ctx={ctx} /></Modal>
       ) : (
         <section className="toolpanel">
           <header><b>{tool.title}</b><button aria-label="Fechar" onClick={() => setToolId(null)}>×</button></header>
-          <div className="toolbody"><tool.Panel ctx={{ market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, preset, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) }} /></div>
+          <div className="toolbody"><tool.Panel ctx={ctx} /></div>
         </section>
       ))}
       <nav className="rail" aria-label="Ferramentas">
         {tools.map((t) => (
-          <button key={t.id} title={t.title} aria-label={t.title} className={t.id === toolId ? 'on' : ''} onClick={() => { setPreset(null); setToolId(t.id === toolId ? null : t.id); }}>{t.icon}</button>
+          <button key={t.id} title={t.title} aria-label={t.title} className={(t.tab ? view === 'robots' : t.id === toolId) ? 'on' : ''} onClick={() => { if (!t.tab) setToolId(t.id === toolId ? null : t.id); else if (view === 'robots') setView('chart'); else openRobots(); }}>{t.icon}</button>
         ))}
       </nav>
     </div>
