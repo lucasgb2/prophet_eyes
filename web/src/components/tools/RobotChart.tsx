@@ -57,6 +57,9 @@ export default function RobotChart({ id }: { id: number }) {
       }
     }
     main.setMarkers(marks.sort((a, b) => (a.time as number) - (b.time as number)));
+    const held = robot.state.position; // robô de estratégia comprado: onde ele sai
+    if (held?.stop != null) main.createPriceLine({ price: held.stop, color: LOSS, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: 'stop loss' });
+    if (held?.target != null) main.createPriceLine({ price: held.target, color: GAIN, lineWidth: 1, lineStyle: 1, axisLabelVisible: true, title: 'stop gain' });
     // abre na região das operações; sem nenhuma, nos candles mais recentes
     const end = times.length - 1, first = ops.length ? times.indexOf(ops[0].entry.time) : end - 120;
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, Math.min(first - 10, end - 60)), to: end + 3 });

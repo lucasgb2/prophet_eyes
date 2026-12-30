@@ -8,6 +8,7 @@ CREATE TABLE users (
   signal_bells JSONB NOT NULL DEFAULT '[]',   -- antigo (um sino por indicador); só serve para migrar
   signal_bell BOOLEAN DEFAULT false,          -- avisar sinais no navegador e no Telegram
   daily_summary BOOLEAN NOT NULL DEFAULT true, -- resumo diário pelo Telegram
+  strategy_seed INT NOT NULL DEFAULT 0,        -- versão do catálogo de estratégias que já entrou na biblioteca
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -76,16 +77,6 @@ CREATE TABLE news_bells (
   PRIMARY KEY (user_id, market, symbol)
 );
 
--- Papéis que já receberam o histórico diário longo da B3 (arquivos COTAHIST) e os desdobramentos ajustados
-CREATE TABLE history_import (
-  symbol TEXT PRIMARY KEY, years INT NOT NULL, candles INT NOT NULL, splits JSONB NOT NULL DEFAULT '[]',
-  imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  jumps JSONB NOT NULL DEFAULT '[]', retry_at TIMESTAMPTZ
-);
-CREATE TABLE history_status (
-  symbol TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 CREATE TABLE journal (
   id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   kind TEXT NOT NULL, market TEXT NOT NULL, env TEXT NOT NULL DEFAULT 'production', symbol TEXT NOT NULL, timeframe TEXT, indicator TEXT, exit_rule TEXT,
@@ -96,25 +87,24 @@ CREATE TABLE journal (
   initial_stop DOUBLE PRECISION, stop_late BOOLEAN NOT NULL DEFAULT false, stop_widened BOOLEAN NOT NULL DEFAULT false, setup TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 
-CREATE TABLE robots (
-  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  market TEXT NOT NULL, env TEXT NOT NULL DEFAULT 'production', symbol TEXT NOT NULL, timeframe TEXT NOT NULL, indicator TEXT NOT NULL,
-  capital DOUBLE PRECISION NOT NULL, stop_pct DOUBLE PRECISION, gain_pct DOUBLE PRECISION, step DOUBLE PRECISION NOT NULL,
-  status TEXT NOT NULL DEFAULT 'running', state JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), stopped_at TIMESTAMPTZ);
-
 -- Última vez que cada tarefa (e o backup) deu certo; o vigia avisa quando uma para
 CREATE TABLE heartbeats (name TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, detail TEXT, alerted_at TIMESTAMPTZ);
 
--- Diário de todas as ações da B3 (preços nominais) e o resultado da última varredura de sinais
+-- Diário oficial de todos os papéis da B3 (preços nominais), em pedaços de um ano (os antigos são comprimidos), e o resultado da
+-- última varredura de sinais. kind: A ação ou unit, F fundo (ETF, FII, Fiagro), B BDR, X outros (lib/cotahist.ts).
 CREATE TABLE IF NOT EXISTS scan_daily (
   symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL, open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION,
-  close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT,
+  close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT, kind TEXT NOT NULL DEFAULT 'A',
   PRIMARY KEY (symbol, ts));
 CREATE INDEX IF NOT EXISTS scan_daily_ts ON scan_daily (ts);
+SELECT create_hypertable('scan_daily', 'ts', chunk_time_interval => interval '365 days', create_default_indexes => false);
+ALTER TABLE scan_daily SET (timescaledb.compress, timescaledb.compress_segmentby='symbol', timescaledb.compress_orderby='ts');
+-- since: ano mais antigo já carregado; liquid: papéis e período do universo do teste de estratégias (lib/scan-store.ts)
 CREATE TABLE IF NOT EXISTS scan_state (
-  id INT PRIMARY KEY, loaded BOOLEAN NOT NULL DEFAULT false, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
-  status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]');
+  id INT PRIMARY KEY, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
+  status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]', since INT, liquid JSONB);
+-- Troca de código (EMBR3 virou EMBJ3): de qual código o papel veio e desde quando
+CREATE TABLE IF NOT EXISTS b3_codes (symbol TEXT NOT NULL, previous TEXT NOT NULL, since TIMESTAMPTZ NOT NULL, PRIMARY KEY (symbol, since));
 
 -- Ponte do Profit (RTD): última cotação de cada papel e candles de 1 minuto montados com elas.
 -- qty/fin/trades são acumulados do dia no fim do minuto (o volume do minuto é a diferença).
@@ -147,6 +137,7 @@ CREATE TABLE IF NOT EXISTS data_check (
 CREATE TABLE IF NOT EXISTS strategies (
   id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL, def JSONB NOT NULL,
+  template TEXT, note TEXT, -- de qual estratégia pronta veio (lib/strategy-catalog.ts) e a ideia, escrita por quem criou
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS strategy_tests (
   id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -159,3 +150,11 @@ CREATE TABLE IF NOT EXISTS strategy_alerts (
   strategy_id INT NOT NULL REFERENCES strategies(id) ON DELETE CASCADE,
   market TEXT NOT NULL, symbol TEXT NOT NULL, timeframe TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE (strategy_id, market, symbol, timeframe));
+
+CREATE TABLE robots (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  market TEXT NOT NULL, env TEXT NOT NULL DEFAULT 'production', symbol TEXT NOT NULL, timeframe TEXT NOT NULL, indicator TEXT,
+  strategy_id INT REFERENCES strategies(id) ON DELETE SET NULL, strategy_name TEXT, strategy_def JSONB, -- cópia das regras do dia em que foi ligado
+  capital DOUBLE PRECISION NOT NULL, stop_pct DOUBLE PRECISION, gain_pct DOUBLE PRECISION, step DOUBLE PRECISION NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running', state JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), stopped_at TIMESTAMPTZ);

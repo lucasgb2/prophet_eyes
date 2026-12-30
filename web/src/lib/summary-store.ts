@@ -4,7 +4,7 @@ import { assess } from './health';
 import { readBeats } from './heartbeat';
 import { lastSessionEnd } from './market';
 import { loadPositions } from './portfolio-store';
-import { equity } from './robot';
+import { equity, robotLabel } from './robot';
 import { listRobots } from './robot-store';
 import { readScan } from './scan-store';
 import { brDate, summaryDue, summaryText } from './summary';
@@ -23,7 +23,7 @@ export async function buildSummary(userId: number, nowS = Date.now() / 1000): Pr
     signals: scan.items.filter((i) => mine.has(i.symbol)),
     watched: mine.size,
     robots: robots.map((r) => ({
-      symbol: r.symbol, timeframe: r.timeframe, indicator: r.indicator,
+      symbol: r.symbol, timeframe: r.timeframe, label: robotLabel(r),
       resultPct: (equity(r.state) / r.capital - 1) * 100, trades: r.state.trades.length, open: !!r.state.position,
     })),
     problems: assess(await readBeats(), nowS * 1000, nowS * 1000).map((p) => p.label),

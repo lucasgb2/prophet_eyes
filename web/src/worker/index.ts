@@ -3,15 +3,14 @@ import { getCandles } from '../lib/candles';
 import { rsi } from '../lib/indicators';
 import { NEWS_EVERY_MS, syncNews } from '../lib/news/collect';
 import { pendingNews } from '../lib/news/alerts';
-import { historyYears, importHistory, jumpedSymbols, pendingSymbols } from '../lib/cotahist-import';
 import { refreshJournal } from '../lib/journal-store';
+import { robotLabel } from '../lib/robot';
 import { runRobots } from '../lib/robot-store';
 import { runStrategyAlerts } from '../lib/strategy-store';
 import { checkStops } from '../lib/portfolio-store';
 import { sendSummaries } from '../lib/summary-store';
 import { pendingDays, runDataCheck, sendDataAlerts } from '../lib/data-check-store';
 import { fmtPrice } from '../lib/markets';
-import { INDICATORS } from '../lib/indicators';
 import { alertKey, dedupeByTitle, groupMessage } from '../lib/news/alert-text';
 import { latestSignals, signalBody, signalKey, signalTitle } from '../lib/signal-watch';
 import { ensureSchema } from '../lib/schema';
@@ -84,7 +83,8 @@ const SYNC_MS = 5 * 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Mantém o histórico próprio: para os papéis das abas e dos alertas ativos, sincroniza o timeframe em uso e o diário.
+ * Mantém o histórico próprio: para os papéis das abas e dos alertas ativos, sincroniza o timeframe em uso e o diário (na B3, só o
+ * pregão de hoje: o passado vem do arquivo oficial).
  * getCandles só chama a brapi quando precisa (mercado aberto e cache velho, ou falta o fechamento do pregão),
  * então fora do pregão este laço quase não gera requisições.
  */
@@ -143,24 +143,7 @@ async function newsBellTick() {
   }
 }
 
-/** Histórico diário longo (arquivos da B3): papéis em uso que não têm, e os que sofreram desdobramento depois. São centenas de MB. */
-let historyBusy = false, historyRetryAt = 0;
-async function historyTick() {
-  if (historyBusy || !historyYears() || Date.now() < historyRetryAt) return;
-  historyBusy = true;
-  try {
-    await ensureSchema();
-    const symbols = [...new Set([...(await pendingSymbols()), ...(await jumpedSymbols())])];
-    if (!symbols.length) return;
-    console.log('histórico B3: importando', symbols.join(', '));
-    console.log('histórico B3: candles importados', JSON.stringify(await importHistory(symbols)));
-  } catch (e) {
-    historyRetryAt = Date.now() + 6 * 3600_000; // não baixa tudo de novo a cada ciclo se a B3 estiver com problema
-    console.error('histórico B3 falhou (tenta de novo em 6 h):', (e as Error).message);
-  } finally { historyBusy = false; }
-}
-
-/** Varredura: baixa o diário de todas as ações quando sai e recalcula os sinais. */
+/** Diário oficial da B3: baixa os arquivos (na primeira vez, todos os anos: centenas de MB) e refaz a varredura quando há pregão novo. */
 let scanBusy = false, scanRetryAt = 0;
 async function scanTick() {
   if (scanBusy || Date.now() < scanRetryAt) return;
@@ -179,8 +162,6 @@ async function scanTick() {
 console.log('worker iniciado');
 setInterval(scanTick, 10 * 60_000);
 scanTick();
-setInterval(() => historyTick().catch(console.error), 15_000); // só consulta o banco; baixa quando há pendência
-historyTick().catch(console.error);
 setInterval(() => newsBellTick().catch(console.error), INTERVAL_MS);
 newsBellTick().catch(console.error);
 setInterval(() => newsTick().catch(console.error), NEWS_EVERY_MS + 5000); // um pouco depois do limite de 15 min
@@ -223,9 +204,10 @@ async function robotTick() {
       const chat = (await pool.query('SELECT telegram_chat_id FROM users WHERE id=$1', [userId])).rows[0]?.telegram_chat_id;
       if (!chat) return;
       const px = (n: number) => fmtPrice(r.market, r.symbol, n);
-      const what = e.type === 'buy' ? `COMPRA simulada a ${px(e.price)}`
+      const levels = e.type === 'buy' ? [e.stop != null && `stop ${px(e.stop)}`, e.target != null && `alvo ${px(e.target)}`].filter(Boolean).join(' · ') : '';
+      const what = e.type === 'buy' ? `COMPRA simulada a ${px(e.price)}${levels && ` (${levels})`}`
         : `VENDA simulada a ${px(e.trade.exitPrice)} (${e.trade.reason}): ${e.trade.pct >= 0 ? '+' : ''}${e.trade.pct.toFixed(2).replace('.', ',')}%`;
-      await telegram(chat, `🤖 Robô de teste · ${r.symbol} · ${r.timeframe} · ${INDICATORS[r.indicator].label}\n${what}\nSimulação: nenhuma ordem foi enviada.`);
+      await telegram(chat, `🤖 Robô de teste · ${r.symbol} · ${r.timeframe} · ${robotLabel(r)}\n${what}\nSimulação: nenhuma ordem foi enviada.`);
     });
     await beat('robos');
   } catch (e) { console.error('robô', e); } finally { robotBusy = false; }

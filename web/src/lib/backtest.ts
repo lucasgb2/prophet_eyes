@@ -16,9 +16,31 @@ export type BacktestOpts = {
 
 export const DEFAULT_OPTS: BacktestOpts = { ids: [], mode: 'any', window: 3, exit: 'opposite', bars: 10, stopPct: null, targetPct: null, costPct: 0.1 };
 
+export type Levels = { stop: number | null; target: number | null };
+/** Saídas que dependem de cada operação (usadas pelas estratégias, no teste e no robô). */
+export type ExitPlan = {
+  /** Vende na abertura seguinte. */
+  sell: boolean[];
+  maxBars: number | null;
+  /** Stop e alvo em preço, fixados na entrada, a partir do candle do sinal e do preço de compra. null = não dá para calcular o stop. */
+  levels(signal: number, entry: number): Levels | null;
+  /** Alvo que muda a cada candle (só com os candles anteriores a ele). */
+  targetAt(i: number): number | null;
+};
+
+/** Níveis de uma compra na abertura do candle `i`, ou null se ela não deve ser feita: abertura já no stop, já no alvo ou sem stop calculável. */
+export function entryLevels(p: ExitPlan, i: number, price: number): Levels | null {
+  const lv = i > 0 ? p.levels(i - 1, price) : null;
+  if (!lv) return null;
+  const target = lv.target ?? p.targetAt(i);
+  return (lv.stop !== null && price <= lv.stop) || (target !== null && price >= target) ? null : lv;
+}
+
 export type Trade = {
   entryIdx: number; exitIdx: number; entryTime: number; exitTime: number;
   entryPrice: number; exitPrice: number; retPct: number; bars: number;
+  /** Stop e alvo fixados na entrada, em preço. */
+  stop: number | null; target: number | null;
   reason: 'sinal contrário' | 'tempo' | 'stop' | 'alvo' | 'em aberto'; open: boolean;
 };
 
@@ -35,37 +57,42 @@ export type Result = {
  * sinal no fechamento do candle i => entrada/saída na ABERTURA do candle i+1 (sem olhar o futuro).
  * Stop e alvo são checados dentro do candle (stop primeiro se os dois forem tocados; gap abre pior preço).
  * Posição aberta no fim é marcada a mercado no último fechamento.
+ * Com `plan`, as saídas vêm dele (stop, alvo, prazo e venda por condição) e as de `o` não contam, só o custo.
  */
-export function simulate(c: Candle[], buy: boolean[], sell: boolean[], o: BacktestOpts): Result {
+export function simulate(c: Candle[], buy: boolean[], sell: boolean[], o: BacktestOpts, plan?: ExitPlan): Result {
   const n = c.length, cost = o.costPct / 100;
   const trades: Trade[] = [];
   const equity: number[] = new Array(n).fill(1);
   let eq = 1;                       // capital quando fora do mercado
-  let pos: { idx: number; price: number } | null = null;
+  let pos: { idx: number; price: number } & Levels | null = null;
   let pendingEntry = false, pendingExit: Trade['reason'] | null = null, inMarket = 0;
 
   const close = (i: number, price: number, reason: Trade['reason'], open = false) => {
     const p = pos!;
     const ret = price / p.price - 1 - cost;
     eq *= 1 + ret;
-    trades.push({ entryIdx: p.idx, exitIdx: i, entryTime: c[p.idx].time, exitTime: c[i].time, entryPrice: p.price, exitPrice: price, retPct: ret * 100, bars: i - p.idx + (reason === 'sinal contrário' || reason === 'tempo' ? 0 : 1), reason, open });
+    trades.push({ entryIdx: p.idx, exitIdx: i, entryTime: c[p.idx].time, exitTime: c[i].time, entryPrice: p.price, exitPrice: price, retPct: ret * 100, bars: i - p.idx + (reason === 'sinal contrário' || reason === 'tempo' ? 0 : 1), stop: p.stop, target: p.target, reason, open });
     pos = null;
   };
 
   for (let i = 0; i < n; i++) {
     if (pos && pendingExit) { close(i, c[i].open, pendingExit); pendingExit = null; }
-    if (!pos && pendingEntry) { pos = { idx: i, price: c[i].open }; }
+    if (!pos && pendingEntry) {
+      const price = c[i].open;
+      const lv = plan ? entryLevels(plan, i, price) : { stop: o.stopPct ? price * (1 - o.stopPct / 100) : null, target: o.targetPct ? price * (1 + o.targetPct / 100) : null };
+      if (lv) pos = { idx: i, price, ...lv };
+    }
     pendingEntry = false;
     if (pos) {
-      const stop = o.stopPct ? pos.price * (1 - o.stopPct / 100) : null;
-      const target = o.targetPct ? pos.price * (1 + o.targetPct / 100) : null;
+      const stop = pos.stop, target = pos.target ?? (plan ? plan.targetAt(i) : null);
       if (stop !== null && c[i].low <= stop) close(i, Math.min(c[i].open, stop), 'stop');
       else if (target !== null && c[i].high >= target) close(i, Math.max(c[i].open, target), 'alvo');
     }
     if (pos) {
       inMarket++;
-      if (o.exit === 'opposite' && sell[i]) pendingExit = 'sinal contrário';
-      else if (o.exit === 'bars' && i - pos.idx + 1 >= o.bars) pendingExit = 'tempo';
+      const bars = plan ? plan.maxBars : o.exit === 'bars' ? o.bars : null;
+      if ((plan || o.exit === 'opposite') && sell[i]) pendingExit = 'sinal contrário';
+      else if (bars !== null && i - pos.idx + 1 >= bars) pendingExit = 'tempo';
       equity[i] = eq * (c[i].close / pos.price);
     } else {
       equity[i] = eq;

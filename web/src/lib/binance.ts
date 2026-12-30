@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Candle, Timeframe } from './types';
 import { STABLE_QUOTES, splitPair } from './markets';
+import { PERIOD_S } from './next-candle';
 
 // ---------- Dados públicos (sem chave) ----------
 const DATA = () => process.env.BINANCE_DATA_URL ?? 'https://data-api.binance.vision';
@@ -50,6 +51,15 @@ export async function fetchKlines(symbol: string, tf: Timeframe, opts: { fromSec
     start = page[page.length - 1].time * 1000 + 1;
   }
   return out;
+}
+
+const FIRST_S = Date.UTC(2017, 7, 17) / 1000; // o primeiro candle da Binance
+/** Histórico longo, para testar regras: até `pages`·1000 candles, com as páginas pedidas ao mesmo tempo (uma a uma, levaria uns 10 s). */
+export async function fetchHistory(symbol: string, tf: Timeframe, pages = 20, nowS = Math.floor(Date.now() / 1000)): Promise<Candle[]> {
+  const span = PAGE * PERIOD_S[tf], n = Math.min(pages, Math.ceil((nowS - FIRST_S) / span));
+  const parts = await Promise.all(Array.from({ length: n }, (_, k) => get(DATA(), '/api/v3/klines',
+    { symbol, interval: INTERVAL[tf], limit: PAGE, startTime: (nowS - (k + 1) * span + 1) * 1000, endTime: (nowS - k * span) * 1000 }).then(parseKlines)));
+  return parts.reverse().flat();
 }
 
 export async function ticker24h(symbol: string, env: Env = 'production') {

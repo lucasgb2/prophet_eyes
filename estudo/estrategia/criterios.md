@@ -49,9 +49,10 @@ Escolhas minhas onde o texto era aberto, fixadas aqui antes de testar:
 Dois modos. O resultado sempre diz qual foi o modo, o período e quantas operações há.
 - **Papel:** um papel e um timeframe, com todos os candles que o app tem (o histórico guardado).
 - **Ações da B3, diário:** todas as ações e units do lote padrão do diário da B3 (tabela de varredura, de nov/2021 em
-  diante, com ajuste de desdobramentos). Um papel só entra num dia se tiver 252 pregões ou mais de histórico e estiver
-  entre os **50 de maior volume financeiro médio de 20 dias daquele dia** (a lista é a do dia, não a de hoje, para não
-  esconder os papéis que deixaram de existir). Sinal fora dos dias em que o papel era elegível não conta.
+  diante, com ajuste de desdobramentos; desde 30/12/2026 ela começa em jan/2012: Mudanças, item 15). Um papel só entra num
+  dia se tiver 252 pregões ou mais de histórico e estiver entre os **50 de maior volume financeiro médio de 20 dias daquele
+  dia** (a lista é a do dia, não a de hoje, para não esconder os papéis que deixaram de existir). Sinal fora dos dias em que
+  o papel era elegível não conta.
 
 ### Réguas e provas
 - **Régua do papel:** para cada operação, a média do mesmo papel, no mesmo ano, entrando na abertura de cada candle
@@ -91,6 +92,7 @@ não muda os limites acima, mas é lido junto com o resultado.
 
 ## Aviso no Telegram
 - Só liga depois de existir teste da definição **atual**, no mesmo timeframe (o modo universo vale para o diário).
+  Desde a versão 2, em um papel só vale o teste do próprio papel (Mudanças, item 8).
   Mudar qualquer número da estratégia apaga a autorização: é preciso testar de novo.
 - Teste reprovado ou inconclusivo: o app pede confirmação antes de ligar.
 - O aviso sai uma vez por candle fechado e papel. O texto traz o resultado do último teste, o nível do stop e do alvo
@@ -98,4 +100,98 @@ não muda os limites acima, mas é lido junto com o resultado.
 - Nenhum código de estratégia importa ou chama as funções de ordens.
 
 ## Mudanças
-(nenhuma)
+### 30/12/2026: teste versão 2 (escrita antes do código e antes de rodar o catálogo)
+O usuário pediu dez estratégias prontas (`catalogo.md`) e estratégias em robôs. As regras de saída que as escolas ensinam
+não cabiam na versão 1, e a régua dela tinha um defeito já conhecido. O que muda, e o motivo:
+
+1. **Régua nova.** A da versão 1 ("o mesmo papel, no mesmo ano, em qualquer dia, com a mesma saída") olha o futuro: o ano
+   inclui os dias antes da queda que gerou o sinal, o que premia quem compra queda (`../funil/resultado.md`: +6,97 p.p.
+   para o RSI em preços aleatórios). O estudo do funil recomendou a régua do mesmo dia, e é ela que entra. A regra das
+   duas réguas novas é a mesma: **o mesmo tempo comprado, sem a estratégia**.
+   - **Ações da B3:** a média de todas as ações elegíveis naquele dia, compradas na mesma abertura e vendidas no mesmo dia
+     em que a operação saiu (na abertura, se ela saiu por prazo ou por sinal; no fechamento, nos outros casos).
+   - **Papel:** a média do mesmo papel comprado em qualquer candle do período testado e segurado pelo mesmo número de
+     candles. Ainda olha o período inteiro, então favorece um pouco quem compra queda, mas cerca de 5 vezes menos que
+     antes; por isso o placebo continua obrigatório.
+   - Os dois lados pagam o mesmo custo. Os limites do veredito (0,30 p.p., intervalo de 95%, duas metades, melhor ano)
+     não mudam.
+2. **Saídas novas:** stop na mínima da montagem (do candle do passo 1 ao do sinal), na mínima dos últimos n candles ou a
+   k vezes o ATR(n) da entrada; alvo de k vezes o risco (entrada − stop) ou na máxima dos n candles anteriores, que anda a
+   cada candle; e venda por condição (qualquer uma da lista vale, no fechamento; a venda é na abertura seguinte). Um só
+   tipo de stop e um só tipo de alvo por estratégia. Se a abertura já está no stop ou abaixo dele, ou no alvo ou acima
+   dele, **não compra**. Sem dados para calcular o stop, também não compra. Stop e alvo em % continuam iguais.
+3. **Condições novas** (definições exatas):
+   - Média subindo (n, k): MM(n)[i] > MM(n)[i-k]. Média vira para cima: MM[i] > MM[i-1] e MM[i-1] ≤ MM[i-2]; vira para
+     baixo, o contrário.
+   - Média rápida cruza a lenta para cima: rápida[i-1] ≤ lenta[i-1] e rápida[i] > lenta[i]; para baixo, o contrário.
+   - Volume seco (n, base, m×): média do volume dos últimos n candles (com o atual) < m × média dos `base` anteriores a eles.
+   - Variação do candle de pelo menos / no máximo x%: fechamento sobre o fechamento anterior.
+   - Fechamento no alto da faixa (p%): (fechamento − mínima) / (máxima − mínima) ≥ p%. Candle sem faixa não conta.
+   - n fechamentos seguidos em queda: cada um menor que o anterior.
+   - Rompe a mínima dos n anteriores: fechamento < menor mínima dos n candles anteriores.
+   - Falso rompimento de fundo (n): mínima < menor mínima dos n anteriores e fechamento > essa mínima.
+   - Volatilidade apertada: ATR(rápido) ≤ m × ATR(lento), ATR de Wilder.
+   - Variação do BOVA11 no dia de pelo menos / no máximo x%: só no diário da B3, pelo mesmo dia do candle. Sem o candle do
+     BOVA11 naquele dia, a condição não vale.
+   - Na saída, "sinal de um indicador do app" é o sinal de **venda** dele.
+4. **Placebo do universo:** cada papel embaralhado passa a ter o retorno médio diário de todos, e não o seu. Sem isso, "acima da
+   média de 200" escolhe nos preços embaralhados os papéis que subiram no período inteiro, o que só se sabe depois; a regra
+   disputava contra um acaso que conhecia o futuro. No modo papel nada muda.
+5. **Mais números no resultado, sem efeito no veredito:** ano a ano, duração média, operações por papel por ano e a curva
+   da soma das operações ao lado da régua.
+6. **Testes da versão 1** continuam guardados, marcados como "régua antiga". Não autorizam aviso: é preciso testar de novo.
+   Nenhum aviso estava ligado.
+
+7. **Limpeza do diário da B3**, achada na calibração com preços sorteados, antes de qualquer resultado real:
+   - Grupamentos de 15, 25 e 30 para 1 (e outras proporções) passam a ser ajustados. Sem isso, HAPV3 "subia" 1.381% em
+     06/06/2025.
+   - Papel que fica mais de 15 dias sem aparecer no lote padrão (recuperação judicial: AMER3, GOLL4, PCAR3, RAIZ4) volta
+     como outro papel: a posição é encerrada no último fechamento e a contagem de 252 pregões recomeça.
+   - IBOV11 sai do universo: é a liquidação das opções do Ibovespa, não uma ação.
+   - O pregão de 26/10/2026, com aberturas até 50% abaixo da véspera, **fica**: as três fontes do app (B3, brapi e
+     yfinance) concordam. Stop não protege de um salto desses, e o teste mostra isso.
+
+8. **Aviso no Telegram:** o teste que autoriza precisa ser nas ações da B3 ou **no mesmo papel** do aviso. Na versão 1
+   bastava o mesmo timeframe, o que deixava um teste em PETR4 autorizar um aviso em VALE3, contra a regra "aprovada em um
+   papel não vale para os outros".
+9. **Fonte do diário:** testes em um papel, robôs e avisos no diário de ações usam o arquivo oficial da B3, a mesma série
+   do teste nas ações da B3. O BOVA11, que não é ação, vem do yfinance (últimos 5 anos), com os pregões mais
+   recentes do arquivo da B3. O diário das ações começa um pouco antes: nessas semanas não há comparação com ele.
+10. **Intradiário em um papel** (30/12/2026, antes de existir qualquer teste intradiário): o teste usava só o que o app
+    guarda da brapi, de 1 a 2 meses. Passa a usar a série mais longa entre ela e a do yfinance, inteira de uma fonte só:
+    60m tem quase 3 anos; 30m, 15m e 5m, 60 pregões; 1m, 8. No yfinance o primeiro candle do dia vem sem volume em muitos
+    dias, e a tela avisa que as regras de volume ficam pouco confiáveis ali.
+11. **Histórico curto** (mesma data): com menos de **um ano** de candles, o teste em um papel é sempre inconclusivo,
+    qualquer que seja o número de operações. Cobre uma fase só do mercado, e a prova "sem o melhor ano" não tem outro ano
+    com que comparar. Nenhum resultado que já existia muda.
+12. **Papel que mudou de código** (mesma data): o arquivo da B3 para no código antigo (EMBR3 virou EMBJ3 em 03/11/2025). No
+    teste de um papel, nos robôs e nos avisos do diário, vale então a busca normal do app, se ela tiver dados mais novos.
+13. **Histórico da cripto** (mesma data, antes de qualquer teste em cripto): o teste usava os 2.000 candles que o app guarda da
+    Binance (3 meses no 60m). Agora busca 20.000: uns 2 anos no 60m, tudo desde 2017 no diário. Sem mudar regra nem critério.
+14. **Cisão e grupamento incomum** (mesma data, achado na conferência dos dados de `segunda-prova.md`, antes de rodar qualquer
+    estratégia neles): quando a B3 muda a distribuição e a abertura salta 28% ou mais para baixo (40% ou mais para cima) fora das
+    proporções usuais, o degrau sai do preço. Para baixo é cisão ou devolução de capital, e o volume não muda; para cima é
+    grupamento incomum, e o volume também é ajustado. Sem isso, LAME4 "caía" 58% em 19/07/2021, quando os acionistas receberam
+    ações da B2W. Nos dados de nov/2021 a dez/2026 nenhum papel da lista das 50 muda.
+15. **Base longa** (mesma data; a escolha de 2012 foi escrita em `segunda-prova.md` antes de ver os dados): o diário oficial da
+    B3 no app passa a começar em 02/01/2012, e não mais em nov/2021, para qualquer papel: ações, units, ETFs, FIIs, Fiagros e
+    BDRs. Nenhum critério, régua ou limite muda. O que muda nos testes:
+    - **Ações da B3:** 181 papéis em vez de 115, com operações de janeiro de 2013 em diante.
+    - **BOVA11:** vem do mesmo arquivo da B3, no período inteiro. A parte do item 9 sobre o yfinance valia para a base curta.
+    - **Papel que mudou de código:** no teste de um papel, nos robôs e nos avisos, os dois códigos formam uma série só (EMBR3 e
+      EMBJ3 dão os mesmos candles). Isso substitui o item 12. No teste das ações da B3 cada código continua contando sozinho e
+      recomeça os 252 pregões, como antes.
+    - **Testes antigos** continuam guardados com o período deles, e a tela avisa quando um teste é da base curta.
+    - **Sorte:** os 0,7% por teste foram medidos com dados de 2021 a 2026 e não foram medidos de novo na base longa.
+16. **Papel parado** (mesma data, achado ao conferir o diário de fundos e BDRs, depois de rodar as doze na base longa): um papel que
+    passa mais de 15 dias sem negócio pode voltar com outro preço só pelo mercado, e um dividendo no meio bastava para o app tratar
+    a diferença como desdobramento. Agora, nesses casos, só conta como evento a queda a 55% do preço ou menos, ou a alta de 3 vezes
+    ou mais. Conferido com o yfinance em 70 papéis: a regra antiga não acertava nenhum, e a nova acerta 66. Vale para o gráfico e
+    para o teste em um papel. **O teste nas ações da B3 não muda:** ali um papel parado já era separado em dois (item 7), e o
+    universo inteiro saiu idêntico com as duas regras.
+
+A regra do usuário (reprovada na versão 1) roda uma vez na versão 2 e os dois resultados ficam no registro.
+
+**Resultado (30/12/2026):** reprovada de novo. 516 operações, +0,13% por operação, vantagem de +0,25 p.p. (intervalo de
+95% de -0,19 a +0,71), placebo 97%, metades +0,51 e 0,00, BOVA11 -0,23 p.p. Cumpriu 3 dos 6 critérios. A régua antiga dava
+-0,17 p.p. para a mesma regra: a diferença veio da régua e da limpeza dos dados (item 7), não da regra.

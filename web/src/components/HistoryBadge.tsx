@@ -2,47 +2,56 @@
 import { useEffect, useState } from 'react';
 import type { HistoryStatus } from '@/lib/history-status';
 
-/** Andamento do histórico longo da B3 do papel aberto. `onReload` recarrega o gráfico depois de concluir. */
-export default function HistoryBadge({ symbol, onReload }: { symbol: string; onReload: () => void }) {
-  const [status, setStatus] = useState<HistoryStatus | null>(null);
-  const [fresh, setFresh] = useState(false); // concluiu com esta tela aberta: o gráfico ainda mostra os dados antigos
+const POLL_MS = 15_000; // só enquanto a base ainda está sendo carregada
+const date = (t: number, o: Intl.DateTimeFormatOptions = {}) => new Date(t * 1000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', month: '2-digit', year: 'numeric', ...o });
+const full = (t: number) => date(t, { day: '2-digit' });
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+type Props = {
+  symbol: string;
+  /** A barra já diz até quando há candles. */
+  late: boolean;
+  /** Recarrega o gráfico, depois que o histórico terminou de chegar. */
+  onReload: () => void;
+  onSymbol: (symbol: string) => void;
+};
+
+/** O que há do diário oficial da B3 para o papel aberto: desde quando, se ainda está chegando e se ele mudou de código. */
+export default function HistoryBadge({ symbol, late, onReload, onSymbol }: Props) {
+  const [s, setS] = useState<HistoryStatus | null>(null);
+  const [fresh, setFresh] = useState(false); // terminou com esta tela aberta: o gráfico ainda é o de antes
 
   useEffect(() => {
-    setStatus(null); setFresh(false);
-    let stop = false, waiting = false, imported: number | undefined, timer: ReturnType<typeof setTimeout>;
+    setS(null); setFresh(false);
+    let stop = false, loading = false, timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       const r = await fetch(`/api/history?symbol=${encodeURIComponent(symbol)}`).catch(() => null);
-      const s: HistoryStatus | null = r?.ok ? await r.json().catch(() => null) : null;
+      const got: HistoryStatus | null = r?.ok ? await r.json().catch(() => null) : null;
       if (stop) return;
-      if (s) {
-        setStatus(s);
-        if (s.state === 'done') {
-          if (waiting || (imported != null && s.imported !== imported)) setFresh(true);
-          imported = s.imported;
-        }
-        else setFresh(false);
-        waiting = s.state === 'pending' || s.state === 'locating' || s.state === 'downloading' || s.state === 'error';
+      if (got) {
+        setS(got);
+        if (loading && got.state === 'done') setFresh(true);
+        loading = got.state === 'loading';
       }
-      // rápido enquanto há trabalho; devagar depois (um desdobramento pode disparar nova importação)
-      if (s?.state !== 'off') timer = setTimeout(load, !s || waiting ? 3000 : 60_000);
+      if (!got || loading) timer = setTimeout(load, POLL_MS);
     };
     load();
     return () => { stop = true; clearTimeout(timer); };
   }, [symbol]);
 
-  if (!status || status.state === 'off') return null;
+  if (!s || s.state === 'off') return null;
+  if (s.now) return (
+    <span className="histstatus moved" role="status" title={`O código mudou${s.changed ? ` em ${full(s.changed)}` : ''}. O diário já junta os dois códigos; nos outros timeframes, use o novo.`}>
+      {symbol} agora é {s.now} <button onClick={() => onSymbol(s.now!)}>Abrir {s.now}</button>
+    </span>);
   if (fresh) return (
     <span className="histstatus ok" role="status">
-      Histórico concluído <button onClick={() => { setFresh(false); onReload(); }}>Atualizar gráfico</button>
+      Histórico completo <button onClick={() => { setFresh(false); onReload(); }}>Atualizar gráfico</button>
     </span>);
-  const since = status.since ? new Date(status.since * 1000).toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' }) : null;
-  const text = {
-    pending: 'Papel sem histórico longo · na fila para buscar na B3',
-    locating: 'Localizando histórico na B3…',
-    downloading: `Baixando histórico da B3${status.detail ? `: ${status.detail}` : '…'}`,
-    done: `Histórico diário desde ${since}`,
-    empty: 'Papel não encontrado no histórico da B3',
-    error: 'Falha ao baixar o histórico da B3 · nova tentativa em até 6 h',
-  }[status.state];
-  return <span className={`histstatus ${status.state === 'pending' || status.state === 'done' || status.state === 'empty' ? 'muted ' : ''}${status.state}`} role="status">{text}</span>;
+  if (s.state === 'loading') return <span className="histstatus loading" role="status" title="Os arquivos oficiais são baixados uma vez só, do ano mais novo ao mais antigo. O app funciona normalmente enquanto isso.">{cap(s.detail ?? 'histórico da B3 na fila para carregar')}…</span>;
+  if (s.state === 'empty') return <span className="histstatus muted" role="status" title="O Prophet guarda ações, units, ETFs, FIIs, Fiagros e BDRs. Este código não está entre eles: estreou hoje, é um direito de subscrição ou está errado.">Papel não encontrado nos arquivos da B3</span>;
+  return (
+    <span className="histstatus muted" role="status" title="Diário oficial da B3, ajustado por desdobramentos e grupamentos.">
+      Diário desde {date(s.since!)}{s.before?.length ? `, com o tempo de ${s.before.join(' e ')}` : ''}{s.last && !late ? ` · último negócio em ${full(s.last)}` : ''}
+    </span>);
 }

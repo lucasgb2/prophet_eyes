@@ -51,13 +51,6 @@ async function run() {
         market TEXT NOT NULL, symbol TEXT NOT NULL, facts BOOLEAN NOT NULL DEFAULT true, categories JSONB NOT NULL DEFAULT '[]',
         since TIMESTAMPTZ NOT NULL DEFAULT now(),
         PRIMARY KEY (user_id, market, symbol));
-      CREATE TABLE IF NOT EXISTS history_import (
-        symbol TEXT PRIMARY KEY, years INT NOT NULL, candles INT NOT NULL, splits JSONB NOT NULL DEFAULT '[]',
-        imported_at TIMESTAMPTZ NOT NULL DEFAULT now());
-      ALTER TABLE history_import ADD COLUMN IF NOT EXISTS jumps JSONB NOT NULL DEFAULT '[]';
-      ALTER TABLE history_import ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
-      CREATE TABLE IF NOT EXISTS history_status (
-        symbol TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
       CREATE TABLE IF NOT EXISTS journal (
         id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         kind TEXT NOT NULL, market TEXT NOT NULL, env TEXT NOT NULL DEFAULT 'production', symbol TEXT NOT NULL, timeframe TEXT, indicator TEXT, exit_rule TEXT,
@@ -79,14 +72,23 @@ async function run() {
         status TEXT NOT NULL DEFAULT 'running', state JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(), stopped_at TIMESTAMPTZ);
       CREATE TABLE IF NOT EXISTS heartbeats (name TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, detail TEXT, alerted_at TIMESTAMPTZ);
+      -- Diário oficial de todos os papéis da B3 (preços nominais). kind: A ação ou unit, F fundo, B BDR, X outros (lib/cotahist.ts).
       CREATE TABLE IF NOT EXISTS scan_daily (
         symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL, open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION,
-        close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT,
+        close DOUBLE PRECISION, volume DOUBLE PRECISION, financial DOUBLE PRECISION, dismes INT, kind TEXT NOT NULL DEFAULT 'A',
         PRIMARY KEY (symbol, ts));
+      ALTER TABLE scan_daily ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'A';
       CREATE INDEX IF NOT EXISTS scan_daily_ts ON scan_daily (ts);
       CREATE TABLE IF NOT EXISTS scan_state (
-        id INT PRIMARY KEY, loaded BOOLEAN NOT NULL DEFAULT false, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
+        id INT PRIMARY KEY, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
         status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]');
+      -- since: ano mais antigo já carregado; liquid: papéis e período do universo do teste de estratégias (lib/scan-store.ts)
+      ALTER TABLE scan_state ADD COLUMN IF NOT EXISTS since INT;
+      ALTER TABLE scan_state ADD COLUMN IF NOT EXISTS liquid JSONB;
+      -- Troca de código (EMBR3 virou EMBJ3): de qual código o papel veio e desde quando
+      CREATE TABLE IF NOT EXISTS b3_codes (symbol TEXT NOT NULL, previous TEXT NOT NULL, since TIMESTAMPTZ NOT NULL, PRIMARY KEY (symbol, since));
+      -- volume médio por dia, para a busca mostrar antes os mais negociados
+      ALTER TABLE assets ADD COLUMN IF NOT EXISTS financial DOUBLE PRECISION;
       -- Ponte do Profit (RTD): última cotação de cada papel e candles de 1 minuto montados com elas.
       -- qty/fin/trades são acumulados do dia no fim do minuto (o volume do minuto é a diferença).
       CREATE TABLE IF NOT EXISTS live_quotes (
@@ -130,6 +132,15 @@ async function run() {
         strategy_id INT NOT NULL REFERENCES strategies(id) ON DELETE CASCADE,
         market TEXT NOT NULL, symbol TEXT NOT NULL, timeframe TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE (strategy_id, market, symbol, timeframe));
+      -- template: de qual estratégia pronta veio (lib/strategy-catalog.ts); note: a ideia, escrita por quem criou
+      ALTER TABLE strategies ADD COLUMN IF NOT EXISTS template TEXT;
+      ALTER TABLE strategies ADD COLUMN IF NOT EXISTS note TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS strategy_seed INT NOT NULL DEFAULT 0;
+      -- robô de estratégia: guarda a cópia das regras do dia em que foi ligado
+      ALTER TABLE robots ALTER COLUMN indicator DROP NOT NULL;
+      ALTER TABLE robots ADD COLUMN IF NOT EXISTS strategy_id INT REFERENCES strategies(id) ON DELETE SET NULL;
+      ALTER TABLE robots ADD COLUMN IF NOT EXISTS strategy_name TEXT;
+      ALTER TABLE robots ADD COLUMN IF NOT EXISTS strategy_def JSONB;
       CREATE TABLE IF NOT EXISTS exchange_credentials (
         user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         exchange TEXT NOT NULL, env TEXT NOT NULL,
@@ -142,7 +153,13 @@ async function run() {
         exchange TEXT NOT NULL, env TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL,
         quantity TEXT, price TEXT, mode TEXT NOT NULL, ok BOOLEAN NOT NULL, result JSONB,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now());`);
-    try { await client.query("SELECT create_hypertable('candles','ts', if_not_exists => true)"); } catch { /* sem TimescaleDB: tabela comum */ }
+    // sem TimescaleDB, as duas ficam como tabelas comuns
+    try { await client.query("SELECT create_hypertable('candles','ts', if_not_exists => true)"); } catch { /* idem */ }
+    try {
+      await client.query("SELECT create_hypertable('scan_daily','ts', chunk_time_interval => interval '365 days', create_default_indexes => false, migrate_data => true, if_not_exists => true)");
+      const { rows: on } = await client.query("SELECT compression_enabled AS yes FROM timescaledb_information.hypertables WHERE hypertable_name='scan_daily'");
+      if (!on[0]?.yes) await client.query("ALTER TABLE scan_daily SET (timescaledb.compress, timescaledb.compress_segmentby='symbol', timescaledb.compress_orderby='ts')");
+    } catch (e) { console.error('scan_daily sem compressão:', (e as Error).message); }
     // bancos que já tinham a lista de ativos recebem o índice (a semente abaixo só roda em banco vazio)
     await client.query("INSERT INTO assets(symbol,name) VALUES ('^BVSP','Ibovespa (índice)') ON CONFLICT DO NOTHING");
     const { rows } = await client.query('SELECT count(*)::int AS n FROM assets');

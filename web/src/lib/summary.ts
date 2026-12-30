@@ -24,7 +24,8 @@ export type SummaryData = {
   scanLate: boolean;
   signals: { symbol: string; changePct: number | null; signals: { id: IndicatorId; side: 1 | -1 }[] }[];
   watched: number;
-  robots: { symbol: string; timeframe: string; indicator: IndicatorId; resultPct: number; trades: number; open: boolean }[];
+  /** `label`: o indicador ou a estratégia que ele segue. */
+  robots: { symbol: string; timeframe: string; label: string; resultPct: number; trades: number; open: boolean }[];
   /** Tarefas paradas (rótulos). */
   problems: string[];
 };
@@ -71,7 +72,7 @@ export function summaryText(d: SummaryData): string {
 
   if (d.robots.length) {
     out.push('', 'ROBÔS DE TESTE');
-    out.push(...cut(d.robots.map((r) => `• ${r.symbol} ${r.timeframe} ${INDICATORS[r.indicator].label}: ${pct(r.resultPct)} em ${r.trades} ${r.trades === 1 ? 'operação' : 'operações'}${r.open ? ' · comprado' : ''}`)));
+    out.push(...cut(d.robots.map((r) => `• ${r.symbol} ${r.timeframe} ${r.label}: ${pct(r.resultPct)} em ${r.trades} ${r.trades === 1 ? 'operação' : 'operações'}${r.open ? ' · comprado' : ''}`)));
   }
 
   out.push('', d.problems.length ? `⚠️ Parado: ${d.problems.join(', ')}` : '✅ Tarefas do app funcionando.');

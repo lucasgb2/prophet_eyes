@@ -41,4 +41,7 @@ test('mercado 24 h', () => {
 test('rótulo com hora só no intradiário', () => {
   assert.match(candleLabel(fri, '15m'), /27\/11.*16:45/);
   assert.doesNotMatch(candleLabel(fri, '1d'), /16:45/);
+  // o ano só aparece quando não é o de agora
+  assert.doesNotMatch(candleLabel(fri, '1d', at('2026-12-31T23:00:00')), /2026/);
+  assert.match(candleLabel(fri, '1d', at('2027-01-01T01:00:00')), /27\/11\/2026/);
 });

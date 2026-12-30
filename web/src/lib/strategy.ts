@@ -1,42 +1,74 @@
 /**
- * Estratégia: passos em ordem, cada passo com condições que valem no mesmo candle, janela máxima, e saída por stop,
- * alvo e/ou prazo. Funções puras. As definições exatas estão em estudo/estrategia/criterios.md; mudar o significado
- * de uma condição exige registrar a mudança lá. Só compra, e nunca envia ordens: este arquivo só lê candles.
+ * Estratégia: passos em ordem, cada passo com condições que valem no mesmo candle, janela máxima, e saída por stop, alvo,
+ * prazo e/ou condição de venda. Funções puras. As definições exatas estão em estudo/estrategia/criterios.md; mudar o
+ * significado de uma condição exige registrar a mudança lá. Só compra, e nunca envia ordens: este arquivo só lê candles.
  */
-import { ema, INDICATORS, INDICATOR_IDS, rsi, sma, type IndicatorId, type Series } from './indicators';
+import type { ExitPlan } from './backtest';
+import { atr, availableOn, ema, INDICATORS, INDICATOR_IDS, rsi, sma, type IndicatorId, type Series } from './indicators';
 import type { Candle } from './types';
 
 export type MaKind = 'ema' | 'sma';
+/** 'min': pelo menos x; 'max': no máximo x. */
+export type Op = 'min' | 'max';
 export type Cond =
-  | { t: 'above_ma'; ma: MaKind; n: number }
-  | { t: 'below_ma'; ma: MaKind; n: number }
+  | { t: 'above_ma' | 'below_ma' | 'ma_turn_up' | 'ma_turn_down'; ma: MaKind; n: number }
+  | { t: 'ma_rising'; ma: MaKind; n: number; k: number }
+  | { t: 'ma_cross_up' | 'ma_cross_down'; ma: MaKind; n: number; slow: number }
   | { t: 'touch_ma'; ma: MaKind; n: number; tolPct: number }
-  | { t: 'rsi_turn_up'; n: number; from: number; to: number }
-  | { t: 'rsi_range'; n: number; from: number; to: number }
+  | { t: 'rsi_turn_up' | 'rsi_range'; n: number; from: number; to: number }
   | { t: 'rsi_cross_up'; n: number; level: number }
   | { t: 'volume_above'; n: number; mult: number }
-  | { t: 'bullish' }
-  | { t: 'break_high'; n: number }
-  | { t: 'break_ref_high' }
+  | { t: 'volume_dry'; n: number; base: number; mult: number }
+  | { t: 'bullish' | 'break_ref_high' }
+  | { t: 'change' | 'market_change'; op: Op; pct: number }
+  | { t: 'close_pos'; min: number }
+  | { t: 'lower_closes' | 'break_high' | 'break_low' | 'false_break'; n: number }
+  | { t: 'atr_ratio'; n: number; slow: number; max: number }
   | { t: 'indicator'; id: IndicatorId };
 export type CondType = Cond['t'];
 export type Step = { conds: Cond[] };
-export type Exit = { stopPct: number | null; targetPct: number | null; maxBars: number | null };
+/** Stop que depende dos candles: mínima da montagem (do passo 1 ao sinal), dos últimos n candles, ou k × ATR(n) da entrada. */
+export type StopRule = { t: 'setup' } | { t: 'low'; n: number } | { t: 'atr'; n: number; k: number };
+/** Alvo de k × o risco (entrada − stop), ou na máxima dos n candles anteriores (anda a cada candle). */
+export type TargetRule = { t: 'r'; k: number } | { t: 'high'; n: number };
+export type Exit = {
+  stopPct: number | null; targetPct: number | null; maxBars: number | null;
+  // só aparecem quando usados: assim uma estratégia antiga continua com o mesmo JSON (e a mesma identidade)
+  stop?: StopRule; target?: TargetRule;
+  /** Vende na abertura seguinte se qualquer uma valer no fechamento. */
+  when?: Cond[];
+};
 export type Strategy = { steps: Step[]; window: number; exit: Exit };
 
-export const COND_TYPES: CondType[] = ['above_ma', 'below_ma', 'touch_ma', 'rsi_turn_up', 'rsi_range', 'rsi_cross_up', 'volume_above', 'bullish', 'break_high', 'break_ref_high', 'indicator'];
-export const LIMITS = { steps: 5, condsPerStep: 6, conds: 15, window: 100 };
+export const COND_TYPES: CondType[] = [
+  'above_ma', 'below_ma', 'touch_ma', 'ma_rising', 'ma_turn_up', 'ma_turn_down', 'ma_cross_up', 'ma_cross_down',
+  'rsi_turn_up', 'rsi_range', 'rsi_cross_up', 'volume_above', 'volume_dry',
+  'bullish', 'change', 'close_pos', 'lower_closes', 'break_high', 'break_low', 'false_break', 'break_ref_high',
+  'atr_ratio', 'market_change', 'indicator'];
+/** As que fazem sentido como venda. */
+export const EXIT_COND_TYPES: CondType[] = ['ma_cross_down', 'ma_turn_down', 'below_ma', 'break_low', 'rsi_range', 'indicator'];
+export const LIMITS = { steps: 5, condsPerStep: 6, conds: 15, window: 100, when: 3 };
 
 /** Condição nova, com valores iniciais comuns. */
 export function newCond(t: CondType): Cond {
   switch (t) {
     case 'above_ma': case 'below_ma': return { t, ma: 'ema', n: 21 };
+    case 'ma_turn_up': case 'ma_turn_down': return { t, ma: 'ema', n: 9 };
+    case 'ma_rising': return { t, ma: 'ema', n: 21, k: 5 };
+    case 'ma_cross_up': case 'ma_cross_down': return { t, ma: 'ema', n: 9, slow: 21 };
     case 'touch_ma': return { t, ma: 'ema', n: 21, tolPct: 0.5 };
     case 'rsi_turn_up': return { t, n: 14, from: 40, to: 50 };
     case 'rsi_range': return { t, n: 14, from: 40, to: 60 };
     case 'rsi_cross_up': return { t, n: 14, level: 30 };
     case 'volume_above': return { t, n: 20, mult: 1 };
-    case 'break_high': return { t, n: 20 };
+    case 'volume_dry': return { t, n: 3, base: 20, mult: 0.8 };
+    case 'change': return { t, op: 'min', pct: 1 };
+    case 'market_change': return { t, op: 'max', pct: -1 };
+    case 'close_pos': return { t, min: 70 };
+    case 'lower_closes': return { t, n: 3 };
+    case 'break_high': case 'false_break': return { t, n: 20 };
+    case 'break_low': return { t, n: 10 };
+    case 'atr_ratio': return { t, n: 7, slow: 50, max: 0.75 };
     case 'indicator': return { t, id: 'macd' };
     case 'bullish': case 'break_ref_high': return { t };
   }
@@ -50,23 +82,73 @@ const isMa = (x: unknown): x is MaKind => x === 'ema' || x === 'sma';
 
 function cleanCond(x: any): Cond | string {
   if (!x || typeof x !== 'object') return 'condição inválida';
+  const ma = isMa(x.ma) && isInt(x.n, 2, 400), BAD_MA = 'média inválida (use de 2 a 400 candles)';
   switch (x.t) {
-    case 'above_ma': case 'below_ma':
-      return isMa(x.ma) && isInt(x.n, 2, 400) ? { t: x.t, ma: x.ma, n: x.n } : 'média inválida (use de 2 a 400 candles)';
+    case 'above_ma': case 'below_ma': case 'ma_turn_up': case 'ma_turn_down':
+      return ma ? { t: x.t, ma: x.ma, n: x.n } : BAD_MA;
+    case 'ma_rising':
+      return ma && isInt(x.k, 1, 100) ? { t: 'ma_rising', ma: x.ma, n: x.n, k: x.k } : 'média subindo inválida (média de 2 a 400 candles, comparada com 1 a 100 candles antes)';
+    case 'ma_cross_up': case 'ma_cross_down':
+      return ma && isInt(x.slow, 3, 400) && x.n < x.slow ? { t: x.t, ma: x.ma, n: x.n, slow: x.slow } : 'cruzamento inválido (a média rápida precisa ter menos candles que a lenta, até 400)';
     case 'touch_ma':
-      return isMa(x.ma) && isInt(x.n, 2, 400) && isNum(x.tolPct, 0, 10) ? { t: 'touch_ma', ma: x.ma, n: x.n, tolPct: x.tolPct } : 'tolerância ou média inválida (tolerância de 0 a 10%)';
+      return ma && isNum(x.tolPct, 0, 10) ? { t: 'touch_ma', ma: x.ma, n: x.n, tolPct: x.tolPct } : 'tolerância ou média inválida (tolerância de 0 a 10%)';
     case 'rsi_turn_up': case 'rsi_range':
       return isInt(x.n, 2, 100) && isNum(x.from, 0, 100) && isNum(x.to, 0, 100) && x.from <= x.to ? { t: x.t, n: x.n, from: x.from, to: x.to } : 'faixa do IFR inválida (de 0 a 100, o primeiro número não pode passar do segundo)';
     case 'rsi_cross_up':
       return isInt(x.n, 2, 100) && isNum(x.level, 0, 100) ? { t: 'rsi_cross_up', n: x.n, level: x.level } : 'nível do IFR inválido (0 a 100)';
     case 'volume_above':
       return isInt(x.n, 1, 400) && isNum(x.mult, 0.1, 20) ? { t: 'volume_above', n: x.n, mult: x.mult } : 'volume inválido (média de 1 a 400 candles, vezes de 0,1 a 20)';
-    case 'bullish': return { t: 'bullish' };
-    case 'break_high': return isInt(x.n, 1, 400) ? { t: 'break_high', n: x.n } : 'rompimento inválido (1 a 400 candles)';
-    case 'break_ref_high': return { t: 'break_ref_high' };
+    case 'volume_dry':
+      return isInt(x.n, 1, 50) && isInt(x.base, 2, 400) && isNum(x.mult, 0.1, 5) ? { t: 'volume_dry', n: x.n, base: x.base, mult: x.mult } : 'volume seco inválido (últimos 1 a 50 candles, contra 2 a 400 anteriores, vezes de 0,1 a 5)';
+    case 'change': case 'market_change':
+      return (x.op === 'min' || x.op === 'max') && isNum(x.pct, -50, 50) ? { t: x.t, op: x.op, pct: x.pct } : 'variação inválida (de -50% a 50%)';
+    case 'close_pos': return isNum(x.min, 1, 100) ? { t: 'close_pos', min: x.min } : 'posição do fechamento inválida (de 1 a 100%)';
+    case 'lower_closes': return isInt(x.n, 1, 20) ? { t: 'lower_closes', n: x.n } : 'quedas seguidas inválidas (de 1 a 20)';
+    case 'bullish': case 'break_ref_high': return { t: x.t };
+    case 'break_high': case 'break_low': case 'false_break': return isInt(x.n, 1, 400) ? { t: x.t, n: x.n } : 'rompimento inválido (1 a 400 candles)';
+    case 'atr_ratio':
+      return isInt(x.n, 2, 100) && isInt(x.slow, 3, 400) && x.n < x.slow && isNum(x.max, 0.1, 2) ? { t: 'atr_ratio', n: x.n, slow: x.slow, max: x.max } : 'volatilidade inválida (o ATR rápido precisa ter menos candles que o lento, vezes de 0,1 a 2)';
     case 'indicator': return INDICATOR_IDS.includes(x.id) ? { t: 'indicator', id: x.id } : 'indicador desconhecido';
     default: return 'tipo de condição desconhecido';
   }
+}
+
+/** Saída conferida e normalizada, ou o que está errado nela. */
+function cleanExit(e: any): Exit | string {
+  const stopPct = e.stopPct ?? null, targetPct = e.targetPct ?? null, maxBars = e.maxBars ?? null;
+  if (stopPct !== null && !isNum(stopPct, 0.1, 50)) return 'stop loss de 0,1% a 50%';
+  if (targetPct !== null && !isNum(targetPct, 0.1, 500)) return 'stop gain de 0,1% a 500%';
+  if (maxBars !== null && !isInt(maxBars, 1, 500)) return 'prazo de 1 a 500 candles';
+  const out: Exit = { stopPct, targetPct, maxBars };
+  if (e.stop != null) {
+    if (stopPct !== null) return 'escolha um só tipo de stop loss';
+    const x = e.stop;
+    if (x.t === 'setup') out.stop = { t: 'setup' };
+    else if (x.t === 'low' && isInt(x.n, 1, 400)) out.stop = { t: 'low', n: x.n };
+    else if (x.t === 'atr' && isInt(x.n, 2, 100) && isNum(x.k, 0.1, 20)) out.stop = { t: 'atr', n: x.n, k: x.k };
+    else return 'stop loss inválido (mínima de 1 a 400 candles, ou de 0,1 a 20 vezes um ATR de 2 a 100 candles)';
+  }
+  if (e.target != null) {
+    if (targetPct !== null) return 'escolha um só tipo de stop gain';
+    const x = e.target;
+    if (x.t === 'r' && isNum(x.k, 0.1, 50)) out.target = { t: 'r', k: x.k };
+    else if (x.t === 'high' && isInt(x.n, 1, 400)) out.target = { t: 'high', n: x.n };
+    else return 'stop gain inválido (de 0,1 a 50 vezes o risco, ou a máxima de 1 a 400 candles)';
+    if (out.target.t === 'r' && stopPct === null && !out.stop) return 'stop gain em vezes o risco precisa de um stop loss';
+  }
+  if (e.when != null) {
+    if (!Array.isArray(e.when) || e.when.length > LIMITS.when) return `no máximo ${LIMITS.when} condições de venda`;
+    const when: Cond[] = [];
+    for (const r of e.when) {
+      const c = cleanCond(r);
+      if (typeof c === 'string') return `venda: ${c}`;
+      if (!EXIT_COND_TYPES.includes(c.t)) return 'essa condição não serve para vender';
+      when.push(c);
+    }
+    if (when.length) out.when = when;
+  }
+  if (stopPct === null && targetPct === null && maxBars === null && !out.stop && !out.target && !out.when) return 'defina pelo menos uma saída: stop loss, stop gain, prazo ou condição de venda';
+  return out;
 }
 
 /** Confere e normaliza uma estratégia vinda de fora (a forma normalizada serve de identidade: mesmo JSON = mesma estratégia). */
@@ -93,51 +175,111 @@ export function validateStrategy(x: unknown): { ok: true; value: Strategy } | { 
   }
   if (total > LIMITS.conds) return bad(`no máximo ${LIMITS.conds} condições no total`);
   if (!isInt(s.window, 1, LIMITS.window)) return bad(`a janela vai de 1 a ${LIMITS.window} candles`);
-  const e = s.exit ?? {};
-  const stopPct = e.stopPct ?? null, targetPct = e.targetPct ?? null, maxBars = e.maxBars ?? null;
-  if (stopPct !== null && !isNum(stopPct, 0.1, 50)) return bad('stop loss de 0,1% a 50%');
-  if (targetPct !== null && !isNum(targetPct, 0.1, 500)) return bad('stop gain de 0,1% a 500%');
-  if (maxBars !== null && !isInt(maxBars, 1, 500)) return bad('prazo de 1 a 500 candles');
-  if (stopPct === null && targetPct === null && maxBars === null) return bad('defina pelo menos uma saída: stop loss, stop gain ou prazo');
-  return { ok: true, value: { steps, window: s.window, exit: { stopPct, targetPct, maxBars } } };
+  const exit = cleanExit(s.exit ?? {});
+  if (typeof exit === 'string') return bad(exit);
+  return { ok: true, value: { steps, window: s.window, exit } };
+}
+
+/** As mesmas regras? Não depende da ordem das chaves, que o JSONB muda. */
+export function sameRules(a: unknown, b: unknown): boolean {
+  const x = validateStrategy(a), y = validateStrategy(b);
+  return x.ok && y.ok && JSON.stringify(x.value) === JSON.stringify(y.value);
+}
+
+/** Todas as condições: as dos passos e as de venda. */
+const allConds = (s: Strategy) => [...s.steps.flatMap((x) => x.conds), ...(s.exit.when ?? [])];
+export const usesMarket = (s: Strategy) => allConds(s).some((c) => c.t === 'market_change');
+/** Olha o volume: sem ele (falha da fonte no intradiário), a regra não é confiável. */
+export const usesVolume = (s: Strategy) => allConds(s).some((c) => c.t === 'volume_above' || c.t === 'volume_dry' || (c.t === 'indicator' && (c.id === 'obv' || c.id === 'vwap')));
+
+/** Por que a estratégia não funciona neste mercado e timeframe, ou null se funciona. */
+export function unfit(s: Strategy, market: string, timeframe: string): string | null {
+  if (usesMarket(s) && (market !== 'b3' || timeframe !== '1d')) return 'Esta estratégia olha a variação do BOVA11 no dia: só funciona no diário da B3.';
+  const id = allConds(s).find((c) => c.t === 'indicator' && !availableOn(c.id, timeframe));
+  return id ? 'O VWAP só funciona em timeframes de minutos.' : null;
 }
 
 // ---------------------------------------------------------------------------------------------------- avaliação
 
 const WARMUP: Partial<Record<IndicatorId, number>> = { sma200: 200, sma50: 50, adx: 30, macd: 35, bb: 20, donchian: 20, sma20: 20, ema21: 21, stoch: 20, obv: 20 };
 
-/** Quantos candles os indicadores precisam antes de poderem dar sinal (a régua só vale a partir daí). */
-export function warmup(s: Strategy): number {
-  let w = 2;
-  for (const st of s.steps) for (const c of st.conds) {
-    const n = c.t === 'indicator' ? WARMUP[c.id] ?? 15 : 'n' in c ? c.n + (c.t.startsWith('rsi') ? 2 : 0) : 1;
-    w = Math.max(w, n);
+/** Candles que a condição precisa, contando o do sinal. */
+function needs(c: Cond): number {
+  switch (c.t) {
+    case 'above_ma': case 'below_ma': case 'touch_ma': return c.n;
+    case 'ma_rising': return c.n + c.k;
+    case 'ma_turn_up': case 'ma_turn_down': case 'rsi_cross_up': return c.n + 2;
+    case 'ma_cross_up': case 'ma_cross_down': return c.slow + 1;
+    case 'rsi_turn_up': return c.n + 3;
+    case 'volume_dry': return c.n + c.base;
+    case 'atr_ratio': return c.slow;
+    case 'indicator': return WARMUP[c.id] ?? 15;
+    default: return 'n' in c ? c.n + 1 : 2;
   }
-  return w;
 }
 
+/** Quantos candles os indicadores precisam antes de poderem dar sinal (a régua só vale a partir daí). */
+export const warmup = (s: Strategy): number => Math.max(2, s.exit.stop?.t === 'atr' ? s.exit.stop.n : 0, ...allConds(s).map(needs));
+
+/** Dia de pregão (horário de Brasília) de um instante. */
+export const brDayNo = (t: number) => Math.floor((t - 3 * 3600) / 86400);
+
+/** Variação de cada dia do BOVA11, em %. Guardada por lista: um teste usa a mesma em centenas de papéis. */
+const changes = new WeakMap<Candle[], Map<number, number>>();
+function marketChanges(m: Candle[]): Map<number, number> {
+  const hit = changes.get(m);
+  if (hit) return hit;
+  const made = new Map(m.slice(1).map((x, i) => [brDayNo(x.time), (x.close / m[i].close - 1) * 100]));
+  changes.set(m, made);
+  return made;
+}
+
+/** Maior máxima ou menor mínima dos n candles anteriores a cada um (sem contar o próprio). */
+export const previous = (c: Candle[], n: number, side: 'high' | 'low'): Series => c.map((_, i) => {
+  if (i < n) return null;
+  let v = c[i - 1][side];
+  for (let k = i - n; k < i - 1; k++) v = side === 'high' ? Math.max(v, c[k].high) : Math.min(v, c[k].low);
+  return v;
+});
+
 /** Séries compartilhadas entre condições (a mesma média não é calculada duas vezes). */
-function memo(c: Candle[]) {
+function memo(c: Candle[], market: Candle[] | null) {
   const cache = new Map<string, unknown>();
   const closes = c.map((x) => x.close), volumes = c.map((x) => x.volume);
   const get = <T,>(key: string, make: () => T): T => (cache.has(key) ? (cache.get(key) as T) : (cache.set(key, make()), cache.get(key) as T));
   return {
     ma: (k: MaKind, n: number) => get<Series>(`${k}${n}`, () => (k === 'ema' ? ema(closes, n) : sma(closes, n))),
     rsi: (n: number) => get<Series>(`rsi${n}`, () => rsi(closes, n)),
+    atr: (n: number) => get<Series>(`atr${n}`, () => atr(c, n)),
     volAvg: (n: number) => get<Series>(`vol${n}`, () => sma(volumes, n)),
+    prevHigh: (n: number) => get<Series>(`hi${n}`, () => previous(c, n, 'high')),
+    prevLow: (n: number) => get<Series>(`lo${n}`, () => previous(c, n, 'low')),
     signals: (id: IndicatorId) => get<number[]>(`sig${id}`, () => INDICATORS[id].signals(c)),
+    marketChange: () => get<Series>('mercado', () => { const m = market ? marketChanges(market) : null; return c.map((x) => m?.get(brDayNo(x.time)) ?? null); }),
   };
 }
+type Memo = ReturnType<typeof memo>;
 
-/** Candles em que uma condição vale (as que dependem do passo anterior ficam para o encadeamento). */
-function condSeries(c: Candle[], cond: Cond, m: ReturnType<typeof memo>): boolean[] {
-  const n = c.length;
+const within = (op: Op, v: number, pct: number) => (op === 'min' ? v >= pct : v <= pct);
+
+/**
+ * Candles em que uma condição vale (as que dependem do passo anterior ficam para o encadeamento). `selling`: na saída,
+ * o "sinal de um indicador" é o de venda.
+ */
+function condSeries(c: Candle[], cond: Cond, m: Memo, selling = false): boolean[] {
   switch (cond.t) {
     case 'above_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && x.close > a[i]!); }
     case 'below_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && x.close < a[i]!); }
     case 'touch_ma': {
       const a = m.ma(cond.ma, cond.n), t = cond.tolPct / 100;
       return c.map((x, i) => a[i] !== null && x.low <= a[i]! * (1 + t) && x.high >= a[i]! * (1 - t));
+    }
+    case 'ma_rising': { const a = m.ma(cond.ma, cond.n), k = cond.k; return c.map((_, i) => i >= k && a[i - k] !== null && a[i]! > a[i - k]!); }
+    case 'ma_turn_up': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && a[i]! > a[i - 1]! && a[i - 1]! <= a[i - 2]!); }
+    case 'ma_turn_down': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && a[i]! < a[i - 1]! && a[i - 1]! >= a[i - 2]!); }
+    case 'ma_cross_up': case 'ma_cross_down': {
+      const f = m.ma(cond.ma, cond.n), s = m.ma(cond.ma, cond.slow), up = cond.t === 'ma_cross_up';
+      return c.map((_, i) => i >= 1 && s[i - 1] !== null && (up ? f[i - 1]! <= s[i - 1]! && f[i]! > s[i]! : f[i - 1]! >= s[i - 1]! && f[i]! < s[i]!));
     }
     case 'rsi_turn_up': {
       const r = m.rsi(cond.n);
@@ -147,39 +289,47 @@ function condSeries(c: Candle[], cond: Cond, m: ReturnType<typeof memo>): boolea
     case 'rsi_range': { const r = m.rsi(cond.n); return c.map((_, i) => r[i] !== null && r[i]! >= cond.from && r[i]! <= cond.to); }
     case 'rsi_cross_up': { const r = m.rsi(cond.n); return c.map((_, i) => i >= 1 && r[i] !== null && r[i - 1] !== null && r[i - 1]! < cond.level && r[i]! >= cond.level); }
     case 'volume_above': { const a = m.volAvg(cond.n); return c.map((x, i) => i >= 1 && a[i - 1] !== null && a[i - 1]! > 0 && x.volume > cond.mult * a[i - 1]!); }
+    case 'volume_dry': { const a = m.volAvg(cond.n), b = m.volAvg(cond.base); return c.map((_, i) => i >= cond.n && b[i - cond.n] !== null && b[i - cond.n]! > 0 && a[i]! < cond.mult * b[i - cond.n]!); }
     case 'bullish': return c.map((x) => x.close > x.open);
-    case 'break_high': {
-      const out = new Array<boolean>(n).fill(false);
-      for (let i = cond.n; i < n; i++) { let hh = -Infinity; for (let k = i - cond.n; k < i; k++) hh = Math.max(hh, c[k].high); out[i] = c[i].close > hh; }
-      return out;
-    }
-    case 'indicator': { const s = m.signals(cond.id); return c.map((_, i) => s[i] > 0); }
-    case 'break_ref_high': return new Array<boolean>(n).fill(true); // conferido no encadeamento
+    case 'change': return c.map((x, i) => i >= 1 && within(cond.op, (x.close / c[i - 1].close - 1) * 100, cond.pct));
+    case 'market_change': { const a = m.marketChange(); return c.map((_, i) => a[i] !== null && within(cond.op, a[i]!, cond.pct)); }
+    case 'close_pos': return c.map((x) => x.high > x.low && ((x.close - x.low) / (x.high - x.low)) * 100 >= cond.min);
+    case 'lower_closes': return c.map((_, i) => { if (i < cond.n) return false; for (let k = 0; k < cond.n; k++) if (!(c[i - k].close < c[i - k - 1].close)) return false; return true; });
+    case 'break_high': { const a = m.prevHigh(cond.n); return c.map((x, i) => a[i] !== null && x.close > a[i]!); }
+    case 'break_low': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && x.close < a[i]!); }
+    case 'false_break': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && x.low < a[i]! && x.close > a[i]!); }
+    case 'atr_ratio': { const f = m.atr(cond.n), s = m.atr(cond.slow); return c.map((_, i) => s[i] !== null && f[i]! <= cond.max * s[i]!); }
+    case 'indicator': { const s = m.signals(cond.id); return c.map((_, i) => (selling ? s[i] < 0 : s[i] > 0)); }
+    case 'break_ref_high': return new Array<boolean>(c.length).fill(true); // conferido no encadeamento
   }
 }
 
 export type Signals = {
   /** Candles em que o sinal de compra sai (no fechamento deles). */
   signal: boolean[];
-  /** Para cada sinal, o candle do primeiro passo (para mostrar de onde veio). */
-  start: (number | null)[];
+  /** Para cada sinal, o candle em que cada passo se cumpriu (o último é o do próprio sinal). */
+  steps: (number[] | null)[];
 };
 
 /**
  * Sinais de compra da estratégia. Só usa candles até o avaliado. Encadeamento: o candle de cada passo é o mais recente
  * em que o passo anterior se cumpriu (antes do candle atual, se o passo rompe a máxima desse candle). Sinais em
  * candles seguidos contam só o primeiro, e uma estratégia só dá novo sinal depois de o primeiro passo acontecer de novo.
+ * `market`: diário do BOVA11, só para as condições que olham o mercado (sem ele, elas não valem).
  */
-export function strategySignals(c: Candle[], s: Strategy): Signals {
-  const n = c.length, m = memo(c);
-  const signal = new Array<boolean>(n).fill(false), startOut = new Array<number | null>(n).fill(null);
-  if (!n) return { signal, start: startOut };
+export const strategySignals = (c: Candle[], s: Strategy, market: Candle[] | null = null): Signals => signalsOf(c, s, memo(c, market));
+
+function signalsOf(c: Candle[], s: Strategy, m: Memo): Signals {
+  const n = c.length;
+  const signal = new Array<boolean>(n).fill(false), steps = new Array<number[] | null>(n).fill(null);
+  if (!n) return { signal, steps };
   let end: boolean[] = [], start: number[] = [];
+  const refs: number[][] = []; // refs[k][i]: candle do passo anterior usado pelo passo k no candle i
   s.steps.forEach((step, k) => {
     const needsRef = step.conds.some((x) => x.t === 'break_ref_high');
     const stat = step.conds.map((x) => condSeries(c, x, m));
     const ok = (i: number) => stat.every((a) => a[i]);
-    const nextEnd = new Array<boolean>(n).fill(false), nextStart = new Array<number>(n).fill(-1);
+    const nextEnd = new Array<boolean>(n).fill(false), nextStart = new Array<number>(n).fill(-1), from = new Array<number>(n).fill(-1);
     if (k === 0) {
       for (let i = 0; i < n; i++) if (ok(i)) { nextEnd[i] = true; nextStart[i] = i; }
     } else {
@@ -190,50 +340,54 @@ export function strategySignals(c: Candle[], s: Strategy): Signals {
         const ref = needsRef ? (i > 0 ? latest[i - 1] : -1) : latest[i];
         if (ref < 0 || !ok(i)) continue;
         if (needsRef && !(c[i].close > c[ref].high)) continue;
-        nextEnd[i] = true; nextStart[i] = start[ref];
+        nextEnd[i] = true; nextStart[i] = start[ref]; from[i] = ref;
       }
     }
-    end = nextEnd; start = nextStart;
+    end = nextEnd; start = nextStart; refs.push(from);
   });
   // "fresca" = cadeia completa, dentro da janela e com o primeiro passo depois do último sinal. Só o primeiro candle
   // de uma sequência de candles frescos dá sinal: um estado que dura vários candles avisa uma vez.
   let lastSignal = -1, prevFresh = false;
   for (let i = 0; i < n; i++) {
     const fresh = end[i] && i - start[i] <= s.window && start[i] > lastSignal;
-    if (fresh && !prevFresh) { signal[i] = true; startOut[i] = start[i]; lastSignal = i; }
+    if (fresh && !prevFresh) {
+      signal[i] = true; lastSignal = i;
+      const path = new Array<number>(refs.length);
+      for (let k = refs.length - 1, j = i; k >= 0; k--) { path[k] = j; j = refs[k][j]; }
+      steps[i] = path;
+    }
     prevFresh = fresh;
   }
-  return { signal, start: startOut };
+  return { signal, steps };
 }
 
-// ---------------------------------------------------------------------------------------------------- texto
+/** O que o teste no histórico e o robô precisam para operar a estratégia: os dois usam este mesmo plano. */
+export type StrategyPlan = ExitPlan & Signals;
 
-const num = (x: number) => String(x).replace('.', ',');
-const maName = (k: MaKind, n: number) => (k === 'ema' ? `EMA ${n}` : `média simples ${n}`);
-
-export function describeCond(c: Cond, step: number): string {
-  switch (c.t) {
-    case 'above_ma': return `fechamento acima da ${maName(c.ma, c.n)}`;
-    case 'below_ma': return `fechamento abaixo da ${maName(c.ma, c.n)}`;
-    case 'touch_ma': return `a faixa do candle tocou na ${maName(c.ma, c.n)} (±${num(c.tolPct)}%)`;
-    case 'rsi_turn_up': return `IFR ${c.n} virou para cima, com o ponto mais baixo entre ${num(c.from)} e ${num(c.to)}`;
-    case 'rsi_range': return `IFR ${c.n} entre ${num(c.from)} e ${num(c.to)}`;
-    case 'rsi_cross_up': return `IFR ${c.n} cruzou ${num(c.level)} para cima`;
-    case 'volume_above': return `volume acima de ${num(c.mult)}× a média dos ${c.n} candles anteriores`;
-    case 'bullish': return 'candle de alta (fechou acima da abertura)';
-    case 'break_high': return `fechamento acima da máxima dos ${c.n} candles anteriores`;
-    case 'break_ref_high': return `fechamento acima da máxima do candle do passo ${step - 1}`;
-    case 'indicator': return `sinal de compra: ${INDICATORS[c.id].label}`;
-  }
-}
-
-/** A estratégia em frases, para a tela e para o aviso. */
-export function describeStrategy(s: Strategy): string[] {
-  const lines = s.steps.map((st, k) => `Passo ${k + 1}: ${st.conds.map((c) => describeCond(c, k + 1)).join(' e ')}.`);
-  if (s.steps.length > 1) lines.push(`Os passos acontecem nessa ordem, em até ${s.window} candles do primeiro ao último.`);
-  const exit = [s.exit.stopPct != null ? `stop loss de ${num(s.exit.stopPct)}%` : null, s.exit.targetPct != null ? `stop gain de ${num(s.exit.targetPct)}%` : null, s.exit.maxBars != null ? `prazo de ${s.exit.maxBars} candles` : null].filter(Boolean);
-  lines.push(`Sinal no fechamento do último passo; compra na abertura seguinte. Saída: ${exit.join(', ')}.`);
-  return lines;
+export function strategyPlan(c: Candle[], s: Strategy, market: Candle[] | null = null): StrategyPlan {
+  const m = memo(c, market), { signal, steps } = signalsOf(c, s, m);
+  const { stopPct, targetPct, maxBars, stop, target } = s.exit;
+  const sells = (s.exit.when ?? []).map((x) => condSeries(c, x, m, true));
+  const range = stop?.t === 'atr' ? m.atr(stop.n) : null, high = target?.t === 'high' ? m.prevHigh(target.n) : null;
+  const lowest = (from: number, to: number) => { let v = Infinity; for (let k = from; k <= to; k++) v = Math.min(v, c[k].low); return v; };
+  /** null = sem stop; undefined = a estratégia tem stop, mas faltam candles para calcular. */
+  const stopAt = (i: number, entry: number): number | null | undefined => {
+    if (stopPct) return entry * (1 - stopPct / 100);
+    if (!stop) return null;
+    if (stop.t === 'atr') return range![i] == null ? undefined : entry - stop.k * range![i]!;
+    const from = stop.t === 'setup' ? steps[i]?.[0] : i - stop.n + 1;
+    return from == null || from < 0 ? undefined : lowest(from, i);
+  };
+  return {
+    signal, steps, maxBars,
+    sell: c.map((_, i) => sells.some((a) => a[i])),
+    targetAt: (i) => high?.[i] ?? null,
+    levels(i, entry) {
+      const sl = stopAt(i, entry);
+      if (sl === undefined) return null;
+      return { stop: sl, target: targetPct ? entry * (1 + targetPct / 100) : target?.t === 'r' && sl !== null ? entry + target.k * (entry - sl) : null };
+    },
+  };
 }
 
 /** Modelo pronto: a regra descrita em estudo/estrategia/criterios.md. */

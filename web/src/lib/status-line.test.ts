@@ -69,6 +69,23 @@ test('candles: yfinance de reserva e candles atrasados', () => {
   assert.equal(late.level, 'warn'); assert.match(late.text, /atrasados/);
 });
 
+test('candles do diário da B3: o arquivo, e de onde veio o pregão de hoje', () => {
+  const b3 = (o: object = {}, late: string | null = null) => describeCandles(candles({ info: info({ source: 'b3', syncedAt: null, lastLabel: 'ter., 29/12', ...o }), lateLabel: late }));
+  const quota = { source: 'brapi', ok: false, error: 'brapi respondeu 429' }, down = { source: 'yfinance', ok: false, error: 'sem resposta no prazo' };
+  assert.deepEqual([b3().level, b3().text], ['ok', 'Candles: arquivo da B3 · até ter., 29/12']);
+  const today = b3({ lastLabel: 'qua., 30/12', syncedAt: NOW - 60, tried: [{ source: 'brapi', ok: true }] });
+  assert.deepEqual([today.level, today.text], ['ok', 'Candles: arquivo da B3 + brapi · até qua., 30/12 · buscados 30/12 10:29']);
+  // a brapi sem cota não é aviso: o histórico é o oficial e o dia veio do yfinance; o motivo fica no detalhe
+  const reserve = b3({ lastLabel: 'qua., 30/12', syncedAt: NOW, tried: [quota, { source: 'yfinance', ok: true }] });
+  assert.equal(reserve.level, 'ok'); assert.match(reserve.text, /^Candles: arquivo da B3 \+ yfinance/); assert.match(reserve.title, /brapi respondeu 429/);
+  const none = b3({ stale: true, tried: [quota, down] }, 'ter., 29/12');
+  assert.equal(none.level, 'warn'); assert.match(none.text, /até ter\., 29\/12 — os mais novos não vieram: brapi: brapi respondeu 429 · yfinance: sem resposta no prazo$/);
+  const waiting = b3({ tried: [{ source: 'brapi', ok: true }] }, 'ter., 29/12');
+  assert.equal(waiting.level, 'warn'); assert.match(waiting.text, /sem candle de hoje: brapi ainda não publicou, ou o papel não negociou$/);
+  const gone = b3({ lastLabel: 'sex., 02/01/2026' }, 'sex., 02/01/2026');
+  assert.deepEqual([gone.level, gone.text], ['warn', 'Candles: arquivo da B3 · até sex., 02/01/2026 — sem negócios depois disso']);
+});
+
 test('candles do Profit: dizem desde quando existem', () => {
   const l = describeCandles(candles({ mode: 'profit', info: info({ source: 'profit', firstLabel: '30/12 10:00', lastLabel: '30/12 10:29' }) }));
   assert.equal(l.level, 'ok');

@@ -7,27 +7,28 @@
  *  - api:    só as APIs externas (yfinance e brapi); o Profit é ignorado.
  *
  * O Profit entrega preço em tempo real e os candles de minuto que a ponte gravou (sem histórico anterior);
- * o histórico dos candles vem da brapi (guardado no Postgres), com o yfinance de reserva.
+ * o diário vem do arquivo oficial da B3, com o pregão de hoje da brapi; o intradiário, da brapi (guardado no Postgres). O yfinance é a reserva.
  */
 export type SourceMode = 'auto' | 'profit' | 'api';
-export type SourceId = 'profit' | 'yfinance' | 'brapi' | 'binance';
+export type SourceId = 'profit' | 'yfinance' | 'brapi' | 'binance' | 'b3';
 
 export const MODES: { id: SourceMode; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Automático', hint: 'O Prophet escolhe: preço do Profit quando a ponte está enviando, senão yfinance, senão brapi. Candles da brapi, com yfinance de reserva.' },
+  { id: 'auto', label: 'Automático', hint: 'O Prophet escolhe: preço do Profit quando a ponte está enviando, senão yfinance, senão brapi. Candles: no diário, o arquivo oficial da B3 com o pregão de hoje da brapi; no intradiário, a brapi. O yfinance é a reserva.' },
   { id: 'profit', label: 'Só Profit', hint: 'Só dados do Profit, sem cair para outra fonte. O preço é o do Profit; os candles são os de minuto que a ponte gravou (sem histórico diário). Se o Profit não entregar, aparece o erro.' },
-  { id: 'api', label: 'Só APIs', hint: 'Só yfinance e brapi; ignora o Profit. Preço: yfinance, depois brapi. Candles: brapi, com yfinance de reserva.' },
+  { id: 'api', label: 'Só APIs', hint: 'Só yfinance e brapi; ignora o Profit. Preço: yfinance, depois brapi. Candles: no diário, o arquivo oficial da B3 com o pregão de hoje da brapi; no intradiário, a brapi. O yfinance é a reserva.' },
 ];
 
 export const parseMode = (v: string | null | undefined): SourceMode => (v === 'profit' || v === 'api' ? v : 'auto');
 
-export const SOURCE_LABEL: Record<SourceId, string> = { profit: 'Profit', yfinance: 'yfinance', brapi: 'brapi', binance: 'Binance' };
+export const SOURCE_LABEL: Record<SourceId, string> = { profit: 'Profit', yfinance: 'yfinance', brapi: 'brapi', binance: 'Binance', b3: 'arquivo da B3' };
 
 /** Para que cada fonte serve (aparece no detalhe da barra de status). */
 export const SOURCE_ROLE: Record<SourceId, string> = {
   profit: 'preço em tempo real e candles de minuto gravados pela ponte (B3)',
   yfinance: 'preço atual (pode atrasar alguns minutos) e candles de reserva (B3)',
-  brapi: 'histórico dos candles (guardado no Postgres) e preço de reserva (B3)',
+  brapi: 'candles intradiários (guardados no Postgres), o pregão de hoje no diário e preço de reserva (B3)',
   binance: 'preço e candles (cripto)',
+  b3: 'diário oficial de todos os papéis, publicado à noite (gráficos, robôs, avisos e testes no diário)',
 };
 
 /** Ordem de tentativa do preço atual da B3 em cada modo. */

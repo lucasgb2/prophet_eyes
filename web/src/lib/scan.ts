@@ -10,10 +10,11 @@ export const MIN_FINANCIAL = 1e6; // média diária mínima para entrar na varre
 const LIQUIDITY_DAYS = 20;
 export const SCAN_IDS = INDICATOR_IDS.filter((id) => availableOn(id, '1d'));
 
-/** Só ações e units do lote padrão (CODBDI 02): ficam de fora ETFs, FIIs, BDRs, fracionário e opções. */
+/** Só o lote padrão (CODBDI 02), como os estudos de `estudo/` foram feitos. O app guarda todos os papéis: ver `parseDaily`. */
 export function parseScanLine(l: string): ScanRow | null {
   if (l.slice(10, 12) !== '02') return null;
   const r = parseLine(l);
+  if (r?.symbol === 'IBOV11') return null; // liquidação das opções do Ibovespa: é o índice, não um papel
   return r && { ...r, financial: Number(l.slice(170, 188)) / 100 };
 }
 
@@ -32,7 +33,7 @@ export const avgFinancial = (rows: ScanRow[]) => {
   return last.reduce((a, r) => a + r.financial, 0) / LIQUIDITY_DAYS; // dia sem negócio conta como zero
 };
 
-/** `rows`: um papel, em ordem de data. null = não entra (pouco histórico, pouca liquidez, não negociou no dia ou sem sinal). */
+/** `rows`: um papel, em ordem de data (o código é o do último pregão). null = não entra (pouco histórico, pouca liquidez, não negociou no dia ou sem sinal). */
 export function scanSymbol(rows: ScanRow[], day: number): ScanItem | null {
   if (rows.length < MIN_CANDLES || rows.at(-1)!.time !== day) return null;
   const financial = avgFinancial(rows);
@@ -52,5 +53,5 @@ export function scanSymbol(rows: ScanRow[], day: number): ScanItem | null {
   }
   if (!signals.length) return null;
   const close = candles.at(-1)!.close, prev = candles.at(-2)?.close;
-  return { symbol: rows[0].symbol, close, changePct: prev ? (close / prev - 1) * 100 : null, avgFinancial: financial, candles: candles.length, signals };
+  return { symbol: rows.at(-1)!.symbol, close, changePct: prev ? (close / prev - 1) * 100 : null, avgFinancial: financial, candles: candles.length, signals };
 }

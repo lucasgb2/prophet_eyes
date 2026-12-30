@@ -60,6 +60,15 @@ export function describeCandles(i: CandlesInput): Line {
     return { level: i.lateLabel ? 'warn' : 'ok', text: `Candles: Profit · minutos gravados pela ponte${c.firstLabel ? ` desde ${c.firstLabel}` : ''}${upTo}${i.lateLabel ? ' (atrasados)' : ''}`,
       title: 'O Profit não entrega histórico: estes candles são os que a ponte gravou desde que começou a rodar. Só existem de 1m a 60m.' };
   }
+  if (c.source === 'b3') {
+    const via = c.tried.find((a) => a.ok)?.source, bad = c.tried.some((a) => !a.ok) ? summarize(c.tried) : '';
+    const base = `Candles: arquivo da B3${via ? ` + ${label(via)}` : ''}${upTo}`, closed = 'Os pregões encerrados vêm do arquivo oficial da B3.';
+    if (c.stale) return { level: 'warn', text: `${base} — os mais novos não vieram: ${bad}`, title: `${closed} O de hoje é pedido à brapi e ao yfinance, e nenhum dos dois entregou. ${bad}` };
+    if (i.lateLabel) return via
+      ? { level: 'warn', text: `${base} — sem candle de hoje: ${label(via)} ainda não publicou, ou o papel não negociou`, title: `${closed} O preço atual não é desenhado no gráfico até o candle de hoje chegar.${bad ? ` ${bad}` : ''}` }
+      : { level: 'warn', text: `${base} — sem negócios depois disso`, title: 'Pelo arquivo oficial da B3, o papel não negociou depois desta data: saiu da bolsa ou quase não tem negócios.' };
+    return { level: 'ok', text: `${base}${c.syncedAt ? ` · buscados ${stamp(c.syncedAt)}` : ''}`, title: via ? `${closed} Só o de hoje vem de ${label(via)}.${bad ? ` ${bad}` : ''}` : closed };
+  }
   if (c.stale) {
     const why = c.tried.find((a) => !a.ok)?.error ?? 'sem resposta';
     return { level: 'warn', text: `Candles: cache da ${name}${c.syncedAt ? ` de ${stamp(c.syncedAt)}` : ''}${upTo} — ${name} com erro: ${why}`, title: `A ${name} falhou, então estes são os últimos candles guardados no Postgres, que podem estar desatualizados. ${why}` };

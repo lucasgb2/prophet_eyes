@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { floorToStep, prepareOrder, parseKlines, sign, type Rules } from './binance';
+import { fetchHistory, floorToStep, prepareOrder, parseKlines, sign, type Rules } from './binance';
 import { seal, open } from './crypto-box';
 import { splitPair, cacheSymbol, validSymbol, marketOf, pricePrecision } from './markets';
 
@@ -53,4 +53,26 @@ test('mercados: validação de símbolo, chave de cache e pares', () => {
   assert.deepEqual(splitPair('ETHBTC'), { base: 'ETH', quote: 'BTC' });
   assert.equal(marketOf(undefined), 'b3'); assert.equal(marketOf('xpto'), null);
   assert.equal(pricePrecision('binance', 0.00001), 8); assert.equal(pricePrecision('b3', 0.5), 2);
+});
+
+test('histórico longo: páginas ao mesmo tempo, sem buraco nem repetição, em ordem', async () => {
+  const H = 3600, now = Date.UTC(2026, 11, 30, 11, 20) / 1000, born = now - 2500 * H - (now % H); // par com uns 2.500 candles de 60m
+  let asked = 0, open = 0, together = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: any) => { // a Binance de mentira: candles que ABREM entre startTime e endTime, no máximo `limit`
+    const q = new URL(String(input)).searchParams, from = Number(q.get('startTime')) / 1000, to = Number(q.get('endTime')) / 1000, rows: any[] = [];
+    asked++; open++; together = Math.max(together, open);
+    await new Promise((r) => setTimeout(r, 5 + (asked % 3) * 5)); open--; // chegam fora de ordem
+    for (let t = Math.ceil(Math.max(from, born) / H) * H; t <= to && rows.length < Number(q.get('limit')); t += H) rows.push([t * 1000, '1', '1', '1', '1', '1']);
+    return new Response(JSON.stringify(rows), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const c = await fetchHistory('BTCUSDT', '60m', 4, now);
+    assert.deepEqual([asked, together], [4, 4]);
+    assert.ok(c.length >= 2499 && c.length <= 2501, String(c.length));
+    assert.ok(c.every((x, i) => !i || x.time - c[i - 1].time === H), 'um candle por hora');
+    assert.equal(c[c.length - 1].time, now - (now % H), 'vai até o candle em formação');
+    asked = 0; assert.equal((await fetchHistory('BTCUSDT', '60m', 2, now)).length, 2000, 'mais histórico do que cabe: páginas cheias');
+    asked = 0; await fetchHistory('BTCUSDT', '1mo', 20, now); assert.equal(asked, 1, 'não pede períodos antes de a Binance existir');
+  } finally { globalThis.fetch = real; }
 });

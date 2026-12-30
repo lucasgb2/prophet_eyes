@@ -41,10 +41,11 @@ export function candlesLate(lastTime: number, tf: Timeframe, nowS: number, alway
   return last.slice(0, 7) < session.slice(0, 7);
 }
 
-/** "sex., 27/11 16:45" (intradiário) ou "sex., 27/11". */
-export function candleLabel(lastTime: number, tf: Timeframe): string {
+/** "sex., 27/11 16:45" (intradiário) ou "sex., 27/11"; com o ano, se não for o de agora. */
+export function candleLabel(lastTime: number, tf: Timeframe, nowS = Date.now() / 1000): string {
   return new Date(lastTime * 1000).toLocaleString('pt-BR', {
     timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit',
+    ...(brDay(lastTime).slice(0, 4) === brDay(nowS).slice(0, 4) ? {} : { year: 'numeric' }),
     ...(PERIOD_S[tf] < 86400 ? { hour: '2-digit', minute: '2-digit' } : {}),
   });
 }

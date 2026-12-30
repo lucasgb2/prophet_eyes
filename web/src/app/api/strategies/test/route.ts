@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { ensureSchema } from '@/lib/schema';
-import { envOf } from '@/lib/binance';
 import { marketOf, validSymbol } from '@/lib/markets';
 import { TIMEFRAMES } from '@/lib/types';
 import { getTestResult, runStrategyTest, TestError } from '@/lib/strategy-store';
@@ -13,7 +12,7 @@ const wrap = (fn: (req: Request, uid: number) => Promise<Response>) => async (re
 };
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-/** Teste guardado (para reabrir um resultado antigo). */
+/** Um teste guardado, com as regras que ele testou. */
 export const GET = wrap(async (req, uid) => {
   const id = Number(new URL(req.url).searchParams.get('id'));
   const t = Number.isInteger(id) ? await getTestResult(uid, id) : null;
@@ -28,8 +27,7 @@ export const POST = wrap(async (req, uid) => {
   const market = marketOf(b.market), symbol = String(b.symbol ?? '').toUpperCase();
   if (mode === 'symbol' && (!market || !validSymbol(market, symbol) || !TIMEFRAMES.includes(b.timeframe))) return bad('papel ou timeframe inválido');
   try {
-    const out = await runStrategyTest(uid, b.id, { mode, market: market ?? 'b3', symbol, timeframe: mode === 'universe' ? '1d' : b.timeframe, env: envOf(b.env) });
-    return NextResponse.json(out);
+    return NextResponse.json(await runStrategyTest(uid, b.id, { mode, market: market ?? 'b3', symbol, timeframe: b.timeframe }));
   } catch (e) {
     if (e instanceof TestError) return bad(e.message, e.status);
     console.error('teste de estratégia', e);

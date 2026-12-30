@@ -32,6 +32,8 @@ export type ToolCtx = {
   onPortfolioChange?: () => void;
   /** Preenchimento vindo de um cartão de indicador (“Acompanhar”). */
   preset?: { symbol: string; indicator: IndicatorId } | null;
+  /** Abre uma estratégia na aba Estratégias. */
+  onStrategy?: (id: number) => void;
   /** O plano da brapi bloqueia este timeframe para este papel? */
   blocked?: (tf: string, p: { market: string; symbol: string }) => boolean;
   /** Ranking dos indicadores da aba (painel “Indicadores sugeridos”). */
@@ -90,7 +92,7 @@ export const TOOLS: Tool[] = [
   },
   {
     id: 'simulacao',
-    help: { question: 'Como essa regra teria ido?', text: 'Aplica um ou mais indicadores ao histórico que está no gráfico e marca nele cada entrada e saída. É a única que combina indicadores. Cuidado: mexendo nas opções até o passado ficar bonito, quase qualquer regra parece boa.' },
+    help: { question: 'Como essa regra teria ido?', text: 'Aplica um ou mais indicadores ao histórico que está no gráfico e marca nele cada entrada e saída. Para juntar condições em passos, use a aba Estratégias. Cuidado: mexendo nas opções até o passado ficar bonito, quase qualquer regra parece boa.' },
     title: 'Simulação de operações',
     icon: svg(<><path d="M3 3v18h18" /><path d="m7 15 4-5 3 3 5-7" /></>),
     Panel: SimulationPanel,
@@ -119,7 +121,7 @@ export const TOOLS: Tool[] = [
   },
   {
     id: 'robo',
-    help: { question: 'Continua funcionando daqui para a frente?', text: 'Compra e vende de mentira, sozinho, seguindo um indicador, com candles que ainda vão acontecer. Roda com o app fechado e avisa pelo Telegram. É a prova mais honesta, mas leva semanas ou meses. Abre na aba Robôs, onde se escolhe o mercado, o papel e os indicadores.' },
+    help: { question: 'Continua funcionando daqui para a frente?', text: 'Compra e vende de mentira, sozinho, seguindo um indicador ou uma estratégia, com candles que ainda vão acontecer. Roda com o app fechado e avisa pelo Telegram. É a prova mais honesta, mas leva semanas ou meses. Abre na aba Robôs, onde se escolhe o papel e o que cada robô segue.' },
     title: 'Robô de teste',
     tab: true,
     icon: svg(<><rect x="4" y="8" width="16" height="11" rx="2" /><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6M2 13h2M20 13h2" /></>),
@@ -168,7 +170,7 @@ function HelpPanel() {
         <ul>
           <li><b>Sino de sinais:</b> um só para tudo. Ligado, avisa quando qualquer indicador der sinal: no navegador, para a aba que está aberta; pelo Telegram, para todas as abas, mesmo com o app fechado.</li>
           <li><b>Indicadores:</b> ligam e desligam os desenhos no gráfico. O “?” ao lado explica cada um. O VWAP só existe em timeframes de minutos.</li>
-          <li><b>Aba Estratégias:</b> monte um sinal de compra em passos (por exemplo: recuo até a EMA 21, IFR virando perto de 45, rompimento da máxima com volume), teste no histórico comparando com o BOVA11 e com preços embaralhados, e só então ligue o aviso no Telegram. Nunca envia ordens. O modelo pronto é a regra do exemplo.</li>
+          <li><b>Aba Estratégias:</b> a lista compara todas as estratégias, medidas do mesmo jeito no passado: 5 clássicas das escolas, 5 criadas para o Prophet e as suas. O quadro acima da tabela diz em que timeframe, papéis e período os números se apoiam; em “Um papel”, ele fica amarelo quando há pouco histórico e vermelho quando não há dados para o teste. Clique em uma para ver o <b>Desempenho</b> (o veredito, os critérios e cada operação no gráfico), as <b>Regras</b> e onde ela está em uso. Em <b>Robôs e avisos</b> ela é posta para trabalhar: robôs que operam de mentira e avisos no Telegram. “Nova estratégia” monta a sua em passos, do zero ou a partir de outra. Nunca envia ordens.</li>
           <li><b>Aba Estudos:</b> perguntas testadas contra o passado, como o que acontece entrando na abertura do pregão (com dados do Yahoo ou os minutos gravados do Profit), e a conferência diária dos dados do Profit.</li>
           <li><b>Preço real:</b> atualiza o último candle ao vivo. Na B3 vem do Profit (tempo real) quando a ponte está ligada; senão, do yfinance e, por último, da brapi.</li>
           <li><b>Barra de status (rodapé):</b> mostra de onde vêm o preço e os candles e avisa em vermelho quando nenhuma fonte entrega. Em “Origem dos dados” você escolhe: <b>Automático</b> (usa o Profit e cai para as APIs se ele falhar), <b>Só Profit</b> (sem cair para outra fonte; os candles são os de minuto gravados pela ponte) ou <b>Só APIs</b> (yfinance e brapi, ignora o Profit). Robôs, alertas e o Telegram usam sempre o Automático.</li>
@@ -181,7 +183,7 @@ function HelpPanel() {
         <p><b>Calculadora ou diário?</b></p>
         <p className="muted">A calculadora é antes de comprar (quanto). O diário é depois (o que foi feito).</p>
         <p><b>Em que ordem usar?</b></p>
-        <p className="muted">Uma sugestão: varredura para achar o papel; simulação e teste fora da amostra para desconfiar do sinal; robô para observar um tempo; calculadora para o tamanho da compra; diário para registrar; desempenho para julgar, depois de várias operações.</p>
+        <p className="muted">Uma sugestão: varredura para achar o papel; estratégia testada no histórico (ou simulação e teste fora da amostra, se for um indicador só) para desconfiar do sinal; robô para observar um tempo; calculadora para o tamanho da compra; diário para registrar; desempenho para julgar, depois de várias operações.</p>
         <p><b>Alguma delas recomenda comprar?</b></p>
         <p className="muted">Não. Todas descrevem regras e o que já aconteceu. A decisão é sua.</p>
       </section>

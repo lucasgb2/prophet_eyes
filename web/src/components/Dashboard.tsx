@@ -75,6 +75,7 @@ export default function Dashboard() {
   const [view, setView] = useState<'chart' | 'robots' | 'studies' | 'strategies'>('chart');
   const [studies, setStudies] = useState(false); // aba Estudos já foi aberta
   const [strategies, setStrategies] = useState<{ market: MarketId; symbol: string; timeframe: string } | null>(null); // aba Estratégias já foi aberta (guarda o papel de partida)
+  const [strategyAsked, setStrategyAsked] = useState<{ id: number; n: number } | null>(null); // estratégia pedida pela aba Robôs
   const [robots, setRobots] = useState<{ n: number; preset: { symbol: string; indicator: IndicatorId } | null; from: { market: MarketId; symbol: string; timeframe: string } } | null>(null);
   const profile = profiles.find((p) => p.id === activeId);
   const [binEnv, , envReady] = useBinanceEnv();
@@ -206,6 +207,9 @@ export default function Dashboard() {
   const lateSince = profile && lastTime != null && candlesKey === `${key}|${reload}` && candlesLate(lastTime, profile.timeframe as Timeframe, Date.now() / 1000, MARKETS[profile.market].alwaysOpen)
     ? candleLabel(lastTime, profile.timeframe as Timeframe) : null;
 
+  // No diário, com o arquivo da B3 em dia, candle antigo quer dizer que o papel não negociou, e não que a fonte atrasou
+  const untraded = candleInfo?.source === 'b3' && !candleInfo.tried.length;
+
   // Aba B3 num timeframe que o plano não permite (salva antes, ou depois de aprender o limite): volta para o primeiro liberado
   useEffect(() => {
     if (profile && blocked(profile.timeframe, profile)) { const ok = TIMEFRAMES.find((t) => !blocked(t, profile)); if (ok) update({ timeframe: ok }); }
@@ -254,8 +258,14 @@ export default function Dashboard() {
   };
   const toggle = (id: string) => update({ indicators: profile!.indicators.includes(id) ? profile!.indicators.filter((x) => x !== id) : [...profile!.indicators, id] });
 
+  const here = () => (profile ? { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe } : { market: 'b3' as MarketId, symbol: MARKETS.b3.defaultSymbol, timeframe: '1d' });
+  const openStrategies = (id?: number) => {
+    setStrategies((s) => s ?? here());
+    if (id != null) setStrategyAsked((a) => ({ id, n: (a?.n ?? 0) + 1 }));
+    setView('strategies'); setToolId(null);
+  };
   const openRobots = (indicator?: IndicatorId) => {
-    const from = profile ? { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe } : { market: 'b3' as MarketId, symbol: MARKETS.b3.defaultSymbol, timeframe: '1d' };
+    const from = here();
     setRobots((r) => (r && !indicator ? r : { n: (r?.n ?? 0) + 1, preset: indicator ? { symbol: from.symbol, indicator } : null, from }));
     setView('robots'); setToolId(null);
   };
@@ -278,8 +288,8 @@ export default function Dashboard() {
               {profile.market === 'binance' && <span className={`envtag ${binEnv}`} title={binEnv === 'production' ? 'Ordens usam dinheiro real (muda no painel Operar)' : 'Ambiente de teste: sem dinheiro real (muda no painel Operar)'}>{binEnv === 'production' ? 'Produção' : 'Homologação'}</span>}
               <button className={live ? 'on' : ''} onClick={toggleLive} title={profile.market === 'b3' ? 'Cotação do Profit em tempo real (ponte RTD), quando ela está ligada; senão yfinance, em tempo quase real' : 'Preço e candle ao vivo por websocket da Binance (cai para consulta a cada 5 s se desconectar)'}>Preço real</button>
               {live && shown && <span><b>{fmtPrice(profile.market, profile.symbol, shown.price)}</b>{shown.changePct != null && <span style={{ color: shown.changePct >= 0 ? '#26a69a' : '#ef5350' }}> {shown.changePct >= 0 ? '+' : ''}{shown.changePct.toFixed(2)}%</span>}{viaWs && <span className="srctag" title="Websocket da Binance conectado">Binance ●</span>}{!viaWs && shown.source && <span className={`srctag${shown.source === 'profit' ? ' profit' : ''}`} title={shown.source === 'profit' ? 'Cotação em tempo real do Profit, pela ponte RTD' : `Cotação do ${SOURCE_LABEL[shown.source as SourceId] ?? shown.source}: pode atrasar alguns minutos`}>{SOURCE_LABEL[shown.source as SourceId] ?? shown.source}</span>}</span>}
-              {lateSince && !(live && viaWs) && <span className="latetag" role="status" title="O provedor dos candles ainda não publicou os mais recentes. O preço atual não é desenhado no gráfico até eles chegarem. Antes de operar, confira o preço na corretora.">⚠️ Candles só até {lateSince}</span>}
-              {profile.market === 'b3' && <HistoryBadge key={profile.symbol} symbol={profile.symbol} onReload={() => setReload((n) => n + 1)} />}
+              {lateSince && !(live && viaWs) && <span className="latetag" role="status" title={untraded ? 'Pelo arquivo oficial da B3, este papel não negociou depois desta data: saiu da bolsa ou quase não tem negócios.' : 'O provedor dos candles ainda não publicou os mais recentes. O preço atual não é desenhado no gráfico até eles chegarem. Antes de operar, confira o preço na corretora.'}>⚠️ {untraded ? 'Último negócio em' : 'Candles só até'} {lateSince}</span>}
+              {profile.market === 'b3' && <HistoryBadge key={profile.symbol} symbol={profile.symbol} late={!!lateSince} onReload={() => setReload((n) => n + 1)} onSymbol={(s) => update({ symbol: s })} />}
               {ordersErr && <span className="muted" style={{ color: '#f85149' }} title={ordersErr}>ordens indisponíveis: {ordersErr.slice(0, 70)}</span>}
               {live && !viaWs && quoteFail && <span className="latetag err" title={quoteFail.error}>cotação indisponível</span>}
             </>
@@ -301,7 +311,7 @@ export default function Dashboard() {
             <button className="tabname" aria-pressed={view === 'studies'} onClick={() => { setStudies(true); setView('studies'); setToolId(null); }}>🔬 Estudos</button>
           </div>
           <div className={`tab${view === 'strategies' ? ' on' : ''}`}>
-            <button className="tabname" aria-pressed={view === 'strategies'} onClick={() => { setStrategies((s) => s ?? (profile ? { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe } : { market: 'b3', symbol: MARKETS.b3.defaultSymbol, timeframe: '1d' })); setView('strategies'); setToolId(null); }}>🧭 Estratégias</button>
+            <button className="tabname" aria-pressed={view === 'strategies'} onClick={() => openStrategies()}>🧭 Estratégias</button>
           </div>
           {profiles.map((p) => (
             <div key={p.id} className={`tab${view === 'chart' && p.id === activeId ? ' on' : ''}`}>
@@ -312,10 +322,10 @@ export default function Dashboard() {
         </div>
         {robots && (
           <div className="robotview" hidden={view !== 'robots'}>
-            <RobotView key={robots.n} ctx={{ ...robots.from, candles: [], indicators: [], preset: robots.preset, blocked }} />
+            <RobotView key={robots.n} ctx={{ ...robots.from, candles: [], indicators: [], preset: robots.preset, blocked, onStrategy: openStrategies }} />
           </div>)}
         {studies && <div className="robotview" hidden={view !== 'studies'}><StudiesPanel /></div>}
-        {strategies && <div className="robotview" hidden={view !== 'strategies'}><StrategyPanel initial={strategies} /></div>}
+        {strategies && <div className="robotview" hidden={view !== 'strategies'}><StrategyPanel initial={strategies} active={view === 'strategies'} blocked={blocked} open={strategyAsked} /></div>}
         {profile && view === 'chart' && (
           <>
             <div className="bar toolbar">
