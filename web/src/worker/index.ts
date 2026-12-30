@@ -6,8 +6,10 @@ import { pendingNews } from '../lib/news/alerts';
 import { historyYears, importHistory, jumpedSymbols, pendingSymbols } from '../lib/cotahist-import';
 import { refreshJournal } from '../lib/journal-store';
 import { runRobots } from '../lib/robot-store';
+import { runStrategyAlerts } from '../lib/strategy-store';
 import { checkStops } from '../lib/portfolio-store';
 import { sendSummaries } from '../lib/summary-store';
+import { pendingDays, runDataCheck, sendDataAlerts } from '../lib/data-check-store';
 import { fmtPrice } from '../lib/markets';
 import { INDICATORS } from '../lib/indicators';
 import { alertKey, dedupeByTitle, groupMessage } from '../lib/news/alert-text';
@@ -230,6 +232,35 @@ async function robotTick() {
 }
 setInterval(robotTick, INTERVAL_MS);
 robotTick();
+/** Avisos de estratégia: procura sinal no último candle fechado dos papéis com aviso ligado e manda no Telegram. Só avisa, nunca envia ordens. */
+let strategyBusy = false;
+const strategyTick = watched('estrategias', async () => {
+  if (strategyBusy) return;
+  strategyBusy = true;
+  try { await ensureSchema(); await runStrategyAlerts(telegram); } finally { strategyBusy = false; }
+});
+setInterval(strategyTick, INTERVAL_MS);
+strategyTick();
+/**
+ * Conferência diária dos dados do Profit: depois do fechamento (18:50), compara o que a ponte gravou com o que o Profit
+ * informa do dia, com o yfinance e com a brapi (só o cache dela). O resultado fica na aba Estudos e, se der "ruim", vai para o Telegram. Roda a cada 30 min,
+ * mas só trabalha quando há um dia pendente; o batimento sai mesmo nos dias em que não há nada a fazer.
+ */
+let checkBusy = false;
+const checkTick = watched('conferencia', async () => {
+  if (checkBusy) return;
+  checkBusy = true;
+  try {
+    await ensureSchema();
+    for (const day of await pendingDays()) {
+      const results = await runDataCheck(day);
+      console.log('conferência', day, results.map((r) => `${r.symbol}=${r.verdict}`).join(' ') || '(nada a conferir)');
+    }
+    await sendDataAlerts(telegram); // só quando deu "ruim" (inclusive de uma conferência manual); sem repetir
+  } finally { checkBusy = false; }
+});
+setInterval(checkTick, 30 * 60_000);
+checkTick();
 const bellTick = watched('sinais', signalTick);
 setInterval(bellTick, INTERVAL_MS);
 bellTick();

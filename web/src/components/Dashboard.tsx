@@ -7,6 +7,9 @@ import AssetLogo from './AssetLogo';
 import Modal from './Modal';
 import HistoryBadge from './HistoryBadge';
 import HealthBanner from './HealthBanner';
+import StudiesPanel from './StudiesPanel';
+import StrategyPanel from './StrategyPanel';
+import StatusBar from './StatusBar';
 import { TOOLS } from './tools/registry';
 import IndicatorHelpModal from './IndicatorHelpModal';
 import RankingHelpModal from './RankingHelpModal';
@@ -21,13 +24,23 @@ import { MARKET_IDS, MARKETS, fmtPrice, type MarketId } from '@/lib/markets';
 import { availableOn, INDICATORS, INDICATOR_IDS, type IndicatorId } from '@/lib/indicators';
 import { triggerLevels } from '@/lib/levels';
 import { candleLabel, candlesLate } from '@/lib/stale';
+import { SOURCE_LABEL, parseMode, type Attempt, type SourceId, type SourceMode } from '@/lib/sources';
 import { TIMEFRAMES, type Candle, type Timeframe } from '@/lib/types';
 import type { Suggestion } from '@/lib/suggest';
 import type { Trade } from '@/lib/backtest';
 import type { NewsResponse } from '@/lib/news/types';
 
 type Profile = { id: number; name: string; market: MarketId; symbol: string; timeframe: string; indicators: string[] };
-type Quote = { price: number; changePct: number | null };
+type Quote = { price: number; changePct: number | null; source?: string; fetchedAt?: number; tradeAt?: number | null; note?: string | null; tried?: Attempt[] };
+type Fail = { error: string; tried: Attempt[] };
+/** De onde vieram os candles, lido dos cabeçalhos de /api/candles. */
+type CandleInfo = { source: SourceId; stale: boolean; syncedAt: number | null; tried: Attempt[] };
+const readInfo = (r: Response): CandleInfo => {
+  let tried: Attempt[] = [];
+  try { tried = JSON.parse(decodeURIComponent(r.headers.get('x-tried') ?? '[]')); } catch {}
+  const synced = Number(r.headers.get('x-synced-at'));
+  return { source: (r.headers.get('x-source') ?? 'brapi') as SourceId, stale: r.headers.get('x-cache-stale') === 'true', syncedAt: synced > 0 ? synced : null, tried };
+};
 const j = (url: string, method = 'GET', body?: unknown) =>
   fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 
@@ -41,7 +54,12 @@ export default function Dashboard() {
   const [err, setErr] = useState('');
   const [live, setLive] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [quoteErr, setQuoteErr] = useState('');
+  const [quoteFail, setQuoteFail] = useState<Fail | null>(null);
+  // origem dos dados: automático, só Profit ou só APIs (guardada no navegador; robôs e alertas ficam no automático)
+  const [srcMode, setSrcMode] = useState<SourceMode>('auto');
+  const [srcReady, setSrcReady] = useState(false);
+  const [candleInfo, setCandleInfo] = useState<CandleInfo | null>(null);
+  const [candleFail, setCandleFail] = useState<Fail | null>(null);
   const [trades, setTrades] = useState<Trade[] | null>(null);
   const [rankHelp, setRankHelp] = useState(false); // explicação do ranking aberta
   const [helpId, setHelpId] = useState<IndicatorId | null>(null); // indicador cuja explicação está aberta
@@ -52,8 +70,11 @@ export default function Dashboard() {
   const [showNews, setShowNews] = useState(false); // marcar no gráfico os candles com notícia do papel
   const [newsMarks, setNewsMarks] = useState<NewsMark[]>([]);
   const [toolId, setToolId] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(false); // barra de ferramentas expandida (ícone + nome) ou recolhida (só ícone)
   // aba Robôs: fica montada depois de aberta, para não perder o que foi escolhido; `n` recomeça o formulário (“Acompanhar”)
-  const [view, setView] = useState<'chart' | 'robots'>('chart');
+  const [view, setView] = useState<'chart' | 'robots' | 'studies' | 'strategies'>('chart');
+  const [studies, setStudies] = useState(false); // aba Estudos já foi aberta
+  const [strategies, setStrategies] = useState<{ market: MarketId; symbol: string; timeframe: string } | null>(null); // aba Estratégias já foi aberta (guarda o papel de partida)
   const [robots, setRobots] = useState<{ n: number; preset: { symbol: string; indicator: IndicatorId } | null; from: { market: MarketId; symbol: string; timeframe: string } } | null>(null);
   const profile = profiles.find((p) => p.id === activeId);
   const [binEnv, , envReady] = useBinanceEnv();
@@ -69,21 +90,28 @@ export default function Dashboard() {
   useEffect(() => {
     j('/api/profiles').then((r) => r.json()).then((ps: Profile[]) => { setProfiles(ps); setActiveId(ps[0]?.id ?? null); });
     j('/api/plan').then((r) => r.json()).then((b) => { setPlanB3(Array.isArray(b.b3) ? b.b3 : null); setFreeB3(Array.isArray(b.free) ? b.free : []); }).catch(() => {});
-    try { setLive(localStorage.getItem('prophet_live') === '1'); setSignals(localStorage.getItem('prophet_signals') !== '0'); setShowNews(localStorage.getItem('prophet_news') === '1'); } catch {}
+    try { setSrcMode(parseMode(localStorage.getItem('prophet_src'))); } catch {}
+    setSrcReady(true);
+    try { setLive(localStorage.getItem('prophet_live') === '1'); setSignals(localStorage.getItem('prophet_signals') !== '0'); setShowNews(localStorage.getItem('prophet_news') === '1'); setRailOpen(localStorage.getItem('prophet_rail') === '1'); } catch {}
   }, []);
 
-  const key = profile && envReady && `${profile.market}|${dataEnv}|${profile.symbol}|${profile.timeframe}`;
+  const q_src = `&src=${srcMode}`;
+  const key = profile && envReady && srcReady && `${profile.market}|${dataEnv}|${profile.symbol}|${profile.timeframe}|${srcMode}`;
   const keyRef = useRef(key);
   keyRef.current = key;
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null); // quando o ranking e os gatilhos foram calculados
   const [reload, setReload] = useState(0); // recarga pedida depois de importar o histórico
   useEffect(() => {
-    if (!profile || !envReady) return;
-    setErr(''); setSugg([]); setUpdatedAt(null);
-    const q = `market=${profile.market}&symbol=${profile.symbol}&tf=${profile.timeframe}${q_env}`;
+    if (!profile || !envReady || !srcReady) return;
+    setErr(''); setSugg([]); setUpdatedAt(null); setCandleInfo(null); setCandleFail(null);
+    const q = `market=${profile.market}&symbol=${profile.symbol}&tf=${profile.timeframe}${q_env}${q_src}`;
     // Se o usuário trocar de papel/timeframe antes da resposta chegar, a resposta velha é descartada
     let stale = false;
-    j(`/api/candles?${q}`).then(async (r) => { const body = await r.json(); if (stale) return; if (r.ok) { setCandles(body); setCandlesKey(`${key}|${reload}`); } else { setCandles([]); setErr(body.error); } }).catch(() => {});
+    j(`/api/candles?${q}`).then(async (r) => {
+      const body = await r.json(); if (stale) return;
+      if (r.ok) { setCandles(body); setCandlesKey(`${key}|${reload}`); setCandleInfo(readInfo(r)); }
+      else { setCandles([]); setErr(body.error); setCandleFail({ error: body.error ?? `erro ${r.status}`, tried: body.tried ?? [] }); }
+    }).catch(() => { if (!stale) setCandleFail({ error: 'sem conexão com o Prophet', tried: [] }); });
     j(`/api/suggest?${q}`).then(async (r) => { const body = await r.json(); if (!stale && r.ok) { setSugg(body); setUpdatedAt(new Date()); } }).catch(() => {});
     return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,13 +147,14 @@ export default function Dashboard() {
   const lastTime = candles.at(-1)?.time;
   useNewCandle(lastTime, profile?.timeframe as Timeframe | undefined, live && viaWs ? stream.candle?.time : undefined, async () => {
     if (!profile || !envReady || lastTime == null || refreshing.current) return;
-    const asked = key, q = `market=${profile.market}&symbol=${profile.symbol}&tf=${profile.timeframe}${q_env}`;
+    const asked = key, q = `market=${profile.market}&symbol=${profile.symbol}&tf=${profile.timeframe}${q_env}${q_src}`;
     refreshing.current = true;
     try {
       const r = await j(`/api/candles?${q}`);
       if (!r.ok) return;
       const body: Candle[] = await r.json();
       if (keyRef.current !== asked || (body.at(-1)?.time ?? 0) <= lastTime) return; // trocou de papel, ou o candle novo ainda não veio
+      setCandleInfo(readInfo(r));
       const s = await j(`/api/suggest?${q}`);
       const next = s.ok ? await s.json() : null;
       if (keyRef.current !== asked) return;
@@ -134,19 +163,22 @@ export default function Dashboard() {
     } catch {} finally { refreshing.current = false; }
   });
   useEffect(() => {
-    setQuote(null); setQuoteErr('');
-    if (!live || !symbol || !market || viaWs || !envReady) return;
+    setQuote(null); setQuoteFail(null);
+    if (!live || !symbol || !market || viaWs || !envReady || !srcReady) return;
     let stop = false;
     const tick = async () => {
-      const r = await j(`/api/quote?market=${market}&symbol=${symbol}${q_env}`);
-      const body = await r.json();
-      if (stop) return;
-      if (r.ok) { setQuote(body); setQuoteErr(''); } else setQuoteErr(body.error ?? 'erro');
+      try {
+        const r = await j(`/api/quote?market=${market}&symbol=${symbol}${q_env}${q_src}`);
+        const body = await r.json();
+        if (stop) return;
+        // sem preço, nada de preço antigo na tela: ele seria mostrado como se fosse o de agora
+        if (r.ok) { setQuote(body); setQuoteFail(null); } else { setQuote(null); setQuoteFail({ error: body.error ?? `erro ${r.status}`, tried: body.tried ?? [] }); }
+      } catch { if (!stop) { setQuote(null); setQuoteFail({ error: 'sem conexão com o Prophet', tried: [] }); } }
     };
     tick();
     const id = setInterval(tick, MARKETS[market].quoteEveryMs);
     return () => { stop = true; clearInterval(id); };
-  }, [live, symbol, market, viaWs, dataEnv, envReady]);
+  }, [live, symbol, market, viaWs, dataEnv, envReady, srcMode, srcReady]);
   // Binance: ordens abertas do usuário no ambiente selecionado, desenhadas como linhas de preço no gráfico
   const [openOrders, setOpenOrders] = useState<ChartOrder[]>([]);
   const [ordersErr, setOrdersErr] = useState('');
@@ -190,9 +222,8 @@ export default function Dashboard() {
     ...indicators.filter((id) => id in INDICATORS && !sugg.some((x) => x.id === id)).map((id) => ({ id: id as IndicatorId, label: INDICATORS[id as IndicatorId].label, s: null })),
   ];
   const levelOf = (id: string) => levels.find((l) => l.id === id);
-  const pct = (n: number) => `${(n * 100).toFixed(0)}%`;
-  const signed = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(2).replace('.', ',')}`;
-  const px = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const changeMode = (m: SourceMode) => { setSrcMode(m); try { localStorage.setItem('prophet_src', m); } catch {} };
+  const toggleRail = () => { const v = !railOpen; setRailOpen(v); try { localStorage.setItem('prophet_rail', v ? '1' : '0'); } catch {} };
   const toggleLive = () => { const v = !live; setLive(v); try { localStorage.setItem('prophet_live', v ? '1' : '0'); } catch {} };
 
   const update = (patch: Partial<Profile>) => {
@@ -228,7 +259,8 @@ export default function Dashboard() {
     setRobots((r) => (r && !indicator ? r : { n: (r?.n ?? 0) + 1, preset: indicator ? { symbol: from.symbol, indicator } : null, from }));
     setView('robots'); setToolId(null);
   };
-  const ctx = profile && { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)) };
+  const ctx = profile && { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe, candles, indicators: profile.indicators, onTrades: setTrades, onOpen: openSymbol, onPortfolioChange: stops.reload, env: dataEnv, timeframes: TIMEFRAMES.filter((t) => !blocked(t, profile)),
+    suggest: { cards, levelOf, lastClose: candles.at(-1)?.close ?? 0, updatedAt, active: profile.indicators, onApply: toggle, onFollow: openRobots, onHelp: setHelpId, onRankHelp: () => setRankHelp(true) } };
   const RobotView = TOOLS.find((t) => t.tab)!.Panel;
 
   return (
@@ -244,12 +276,12 @@ export default function Dashboard() {
               <MarketLogo market={profile.market} />
               <SymbolInput symbol={profile.symbol} market={profile.market} env={dataEnv} onSelect={(s) => update({ symbol: s })} />
               {profile.market === 'binance' && <span className={`envtag ${binEnv}`} title={binEnv === 'production' ? 'Ordens usam dinheiro real (muda no painel Operar)' : 'Ambiente de teste: sem dinheiro real (muda no painel Operar)'}>{binEnv === 'production' ? 'Produção' : 'Homologação'}</span>}
-              <button className={live ? 'on' : ''} onClick={toggleLive} title={profile.market === 'b3' ? 'Cotação em tempo quase real via yfinance' : 'Preço e candle ao vivo por websocket da Binance (cai para consulta a cada 5 s se desconectar)'}>Preço real</button>
-              {live && shown && <span><b>{fmtPrice(profile.market, profile.symbol, shown.price)}</b>{shown.changePct != null && <span style={{ color: shown.changePct >= 0 ? '#26a69a' : '#ef5350' }}> {shown.changePct >= 0 ? '+' : ''}{shown.changePct.toFixed(2)}%</span>}{viaWs && <span className="muted" title="Websocket da Binance conectado"> ●</span>}</span>}
+              <button className={live ? 'on' : ''} onClick={toggleLive} title={profile.market === 'b3' ? 'Cotação do Profit em tempo real (ponte RTD), quando ela está ligada; senão yfinance, em tempo quase real' : 'Preço e candle ao vivo por websocket da Binance (cai para consulta a cada 5 s se desconectar)'}>Preço real</button>
+              {live && shown && <span><b>{fmtPrice(profile.market, profile.symbol, shown.price)}</b>{shown.changePct != null && <span style={{ color: shown.changePct >= 0 ? '#26a69a' : '#ef5350' }}> {shown.changePct >= 0 ? '+' : ''}{shown.changePct.toFixed(2)}%</span>}{viaWs && <span className="srctag" title="Websocket da Binance conectado">Binance ●</span>}{!viaWs && shown.source && <span className={`srctag${shown.source === 'profit' ? ' profit' : ''}`} title={shown.source === 'profit' ? 'Cotação em tempo real do Profit, pela ponte RTD' : `Cotação do ${SOURCE_LABEL[shown.source as SourceId] ?? shown.source}: pode atrasar alguns minutos`}>{SOURCE_LABEL[shown.source as SourceId] ?? shown.source}</span>}</span>}
               {lateSince && !(live && viaWs) && <span className="latetag" role="status" title="O provedor dos candles ainda não publicou os mais recentes. O preço atual não é desenhado no gráfico até eles chegarem. Antes de operar, confira o preço na corretora.">⚠️ Candles só até {lateSince}</span>}
               {profile.market === 'b3' && <HistoryBadge key={profile.symbol} symbol={profile.symbol} onReload={() => setReload((n) => n + 1)} />}
               {ordersErr && <span className="muted" style={{ color: '#f85149' }} title={ordersErr}>ordens indisponíveis: {ordersErr.slice(0, 70)}</span>}
-              {live && !viaWs && quoteErr && <span className="muted" title={quoteErr}>cotação indisponível</span>}
+              {live && !viaWs && quoteFail && <span className="latetag err" title={quoteFail.error}>cotação indisponível</span>}
             </>
           )}
           <span className="grow" />
@@ -265,6 +297,12 @@ export default function Dashboard() {
           <div className={`tab${view === 'robots' ? ' on' : ''}`}>
             <button className="tabname" aria-pressed={view === 'robots'} onClick={() => openRobots()}>🤖 Robôs</button>
           </div>
+          <div className={`tab${view === 'studies' ? ' on' : ''}`}>
+            <button className="tabname" aria-pressed={view === 'studies'} onClick={() => { setStudies(true); setView('studies'); setToolId(null); }}>🔬 Estudos</button>
+          </div>
+          <div className={`tab${view === 'strategies' ? ' on' : ''}`}>
+            <button className="tabname" aria-pressed={view === 'strategies'} onClick={() => { setStrategies((s) => s ?? (profile ? { market: profile.market, symbol: profile.symbol, timeframe: profile.timeframe } : { market: 'b3', symbol: MARKETS.b3.defaultSymbol, timeframe: '1d' })); setView('strategies'); setToolId(null); }}>🧭 Estratégias</button>
+          </div>
           {profiles.map((p) => (
             <div key={p.id} className={`tab${view === 'chart' && p.id === activeId ? ' on' : ''}`}>
               <button className="tabname" aria-pressed={view === 'chart' && p.id === activeId} onClick={() => { setActiveId(p.id); setView('chart'); }}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} /></button>
@@ -276,6 +314,8 @@ export default function Dashboard() {
           <div className="robotview" hidden={view !== 'robots'}>
             <RobotView key={robots.n} ctx={{ ...robots.from, candles: [], indicators: [], preset: robots.preset, blocked }} />
           </div>)}
+        {studies && <div className="robotview" hidden={view !== 'studies'}><StudiesPanel /></div>}
+        {strategies && <div className="robotview" hidden={view !== 'strategies'}><StrategyPanel initial={strategies} /></div>}
         {profile && view === 'chart' && (
           <>
             <div className="bar toolbar">
@@ -300,48 +340,15 @@ export default function Dashboard() {
             </div>
             <div className="workspace">
               <div className="panel chartcol">
-                {err ? <span style={{ color: '#f85149' }}>{err}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={indicators} livePrice={live && !lateSince ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
+                {err ? <span style={{ color: '#f85149' }}>{err}{srcMode !== 'auto' && <span className="muted"> — Origem dos dados: {srcMode === 'profit' ? 'Só Profit' : 'Só APIs'}. Para usar todas as fontes, escolha Automático na barra de baixo.</span>}</span> : <Chart viewKey={candlesKey} market={profile.market} candles={candles} indicators={indicators} livePrice={live && !lateSince ? shown?.price : null} liveCandle={live && viaWs ? stream.candle : null} showSignals={signals} trades={trades} orders={openOrders} news={newsMarks} />}
               </div>
-              <aside className="panel suggest">
-                <div className="sughead"><b>Indicadores sugeridos</b><button className="help" aria-label="Como ler os indicadores sugeridos" title="Como ler os indicadores sugeridos" onClick={() => setRankHelp(true)}>?</button></div>
-                <p className="muted">{profile.symbol} · {profile.timeframe}. Ordenados por quanto as compras de cada indicador superaram, no passado, comprar em um candle qualquer (a régua). Em cada cartão, o preço de fechamento que faria o indicador dar sinal hoje. Para escolher um, comece pela “Vantagem” e confira quantas compras há (veja o ?). Não é recomendação.</p>
-                {updatedAt && <p className="muted" title="Recalculado quando um candle novo aparece">Calculado às {updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>}
-                {cards.map(({ id, label, s }) => {
-                  const l = levelOf(id), last = candles.at(-1)?.close ?? 0;
-                  return (
-                    <div className="sugcard" key={id}>
-                      <div className="sughead">
-                        <b>{label}</b>
-                        <button className="help" aria-label={`Como funciona: ${label}`} title="Como funciona" onClick={() => setHelpId(id)}>?</button>
-                        <span className="grow" />
-                        <button disabled={profile.indicators.includes(id)} onClick={() => toggle(id)}>{profile.indicators.includes(id) ? 'Em uso' : 'Aplicar'}</button>
-                      </div>
-                      {s ? (
-                        <>
-                          <div className="sugrow"><span>Compras: <b>{s.signals}</b></span><span>Acerto: <b>{pct(s.hitRate)}</b> <span className="muted">(régua {pct(s.baseHitRate)})</span></span></div>
-                          <div className="sugrow"><span>Ret. líq.: <b>{signed(s.avgReturnPct)}%</b> <span className="muted">(régua {signed(s.baseAvgPct)}%)</span></span></div>
-                          <div className="sugrow"><span>Vantagem: <b style={{ color: s.edgePct > 0 ? '#26a69a' : '#ef5350' }}>{signed(s.edgePct)} p.p.</b></span></div>
-                          {s.edgeFirstPct != null && s.edgeSecondPct != null && <div className="sugrow"><span>1ª metade <b>{signed(s.edgeFirstPct)}</b></span><span>2ª metade <b>{signed(s.edgeSecondPct)}</b></span></div>}
-                          {s.edgePct <= 0 ? <div className="sugwarn">Não superou a régua</div> : !s.stable && <div className="sugwarn">Vantagem instável entre as duas metades</div>}
-                          {s.sell && <div className="sugrow muted"><span>Vendas: {s.sell.signals} · caiu depois em {pct(s.sell.fallRate)} (régua {pct(s.sell.baseFallRate)})</span></div>}
-                        </>
-                      ) : <div className="muted">Sem dados suficientes de sinais.</div>}
-                      {l && (
-                        <div className="suglevels">
-                          {l.active !== 0 && <div style={{ color: l.active > 0 ? '#26a69a' : '#ef5350' }}>Sinal de {l.active > 0 ? 'compra' : 'venda'} agora</div>}
-                          {l.buy != null && <div style={{ color: '#26a69a' }}>Compra se fechar {l.buy >= last ? 'acima de' : 'abaixo de'} {px(l.buy)}</div>}
-                          {l.sell != null && <div style={{ color: '#ef5350' }}>Venda se fechar {l.sell >= last ? 'acima de' : 'abaixo de'} {px(l.sell)}</div>}
-                          {l.buy == null && l.sell == null && l.active === 0 && <div className="muted">Sem gatilho a ±15% do preço atual</div>}
-                        </div>
-                      )}
-                      <button className="follow" title="Abre a aba Robôs já com este indicador" onClick={() => openRobots(id)}>Acompanhar</button>
-                    </div>);
-                })}
-                {!cards.length && <span className="muted">Sem dados suficientes de sinais.</span>}
-              </aside>
             </div>
           </>
         )}
+        <StatusBar mode={srcMode} onMode={changeMode} market={profile?.market ?? null} showChart={!!profile && view === 'chart'}
+          price={{ live, viaWs: !!viaWs, quote: viaWs ? null : quote && quote.source ? { source: quote.source, fetchedAt: quote.fetchedAt ?? Date.now() / 1000, tradeAt: quote.tradeAt, note: quote.note, tried: quote.tried } : null, fail: quoteFail }}
+          candles={{ loading: !candleInfo && !candleFail, fail: candleFail, lateLabel: lateSince,
+            info: candleInfo && profile ? { ...candleInfo, lastLabel: lastTime != null ? candleLabel(lastTime, profile.timeframe as Timeframe) : null, firstLabel: candles[0] ? candleLabel(candles[0].time, profile.timeframe as Timeframe) : null } : null }} />
       </div>
       {rankHelp && profile && <RankingHelpModal symbol={profile.symbol} timeframe={profile.timeframe} onClose={() => setRankHelp(false)} />}
       {helpId && <IndicatorHelpModal id={helpId} onClose={() => setHelpId(null)} />}
@@ -353,9 +360,15 @@ export default function Dashboard() {
           <div className="toolbody"><tool.Panel ctx={ctx} /></div>
         </section>
       ))}
-      <nav className="rail" aria-label="Ferramentas">
+      <nav className={`rail${railOpen ? ' open' : ''}`} aria-label="Ferramentas">
+        <button className="railtoggle" aria-expanded={railOpen} aria-label={railOpen ? 'Recolher a barra de ferramentas' : 'Expandir a barra de ferramentas'} title={railOpen ? 'Recolher: só os ícones' : 'Expandir: mostrar o nome de cada ferramenta'} onClick={toggleRail}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{railOpen ? <path d="m9 6 6 6-6 6" /> : <path d="m15 6-6 6 6 6" />}</svg>
+          {railOpen && <span className="raillabel">Recolher</span>}
+        </button>
         {tools.map((t) => (
-          <button key={t.id} title={t.title} aria-label={t.title} className={(t.tab ? view === 'robots' : t.id === toolId) ? 'on' : ''} onClick={() => { if (!t.tab) setToolId(t.id === toolId ? null : t.id); else if (view === 'robots') setView('chart'); else openRobots(); }}>{t.icon}</button>
+          <button key={t.id} title={t.title} aria-label={t.title} className={(t.tab ? view === 'robots' : t.id === toolId) ? 'on' : ''} onClick={() => { if (!t.tab) setToolId(t.id === toolId ? null : t.id); else if (view === 'robots') setView('chart'); else openRobots(); }}>
+            {t.icon}{railOpen && <span className="raillabel">{t.label ?? t.title}</span>}
+          </button>
         ))}
       </nav>
     </div>

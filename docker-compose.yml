@@ -31,10 +31,14 @@ services:
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
+    # Só neste computador (127.0.0.1): é por onde a ponte do Profit envia as cotações, sem passar pelo HTTPS do Caddy
+    ports: ["127.0.0.1:3010:3000"]
     environment:
       <<: *common-env
       # Operações na Binance: só o web precisa destas (o worker não envia ordens nem lê chaves)
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
+      # Ponte do Profit (RTD): token que o programa em bridge/ usa para enviar cotações. Vazio = recepção desligada
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:-}
       BINANCE_ALLOW_PRODUCTION: ${BINANCE_ALLOW_PRODUCTION:-false}
       TRADE_MAX_NOTIONAL_USDT: ${TRADE_MAX_NOTIONAL_USDT:-100}
 

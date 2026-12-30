@@ -5,11 +5,13 @@ export const TASKS = {
   alertas: { label: 'Alertas de preço e RSI', maxMs: 10 * MIN },
   sinais: { label: 'Sino de sinais', maxMs: 10 * MIN },
   robos: { label: 'Robôs de teste', maxMs: 10 * MIN },
+  estrategias: { label: 'Avisos de estratégias', maxMs: 10 * MIN },
   diario: { label: 'Diário de operações', maxMs: 10 * MIN },
   stops: { label: 'Alerta de stop', maxMs: 10 * MIN },
   resumo: { label: 'Resumo diário', maxMs: 10 * MIN },
   dados: { label: 'Atualização dos candles', maxMs: 30 * MIN },
   varredura: { label: 'Varredura de papéis', maxMs: 6 * 60 * MIN },
+  conferencia: { label: 'Conferência diária dos dados do Profit', maxMs: 6 * 60 * MIN },
   backup: { label: 'Backup do banco', maxMs: 36 * 60 * MIN },
 } as const;
 

@@ -115,3 +115,47 @@ CREATE INDEX IF NOT EXISTS scan_daily_ts ON scan_daily (ts);
 CREATE TABLE IF NOT EXISTS scan_state (
   id INT PRIMARY KEY, loaded BOOLEAN NOT NULL DEFAULT false, day TIMESTAMPTZ, computed_at TIMESTAMPTZ,
   status TEXT, scanned INT NOT NULL DEFAULT 0, items JSONB NOT NULL DEFAULT '[]');
+
+-- Ponte do Profit (RTD): última cotação de cada papel e candles de 1 minuto montados com elas.
+-- qty/fin/trades são acumulados do dia no fim do minuto (o volume do minuto é a diferença).
+CREATE TABLE IF NOT EXISTS live_quotes (
+  symbol TEXT PRIMARY KEY, price DOUBLE PRECISION NOT NULL,
+  open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION, prev_close DOUBLE PRECISION,
+  qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION,
+  trade_time TIMESTAMPTZ, received_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS rtd_minute (
+  symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL,
+  open DOUBLE PRECISION NOT NULL, high DOUBLE PRECISION NOT NULL, low DOUBLE PRECISION NOT NULL, close DOUBLE PRECISION NOT NULL,
+  qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION,
+  PRIMARY KEY (symbol, ts));
+-- Último acerto e último erro de cada fonte de dados (yfinance, brapi, Binance), para a barra de status.
+CREATE TABLE IF NOT EXISTS source_health (
+  source TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, err_at TIMESTAMPTZ, err_msg TEXT);
+-- Valores do dia que o próprio Profit informa (ABE, MAX, MIN, ULT, QTT...), lidos depois do fechamento: o dado "oficial" do dia.
+CREATE TABLE IF NOT EXISTS rtd_daily (
+  symbol TEXT NOT NULL, day DATE NOT NULL,
+  open DOUBLE PRECISION, high DOUBLE PRECISION, low DOUBLE PRECISION, close DOUBLE PRECISION NOT NULL,
+  qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION, prev_close DOUBLE PRECISION,
+  captured_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (symbol, day));
+-- Resultado da conferência diária dos dados do Profit (lib/data-check.ts).
+CREATE TABLE IF NOT EXISTS data_check (
+  day DATE NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL, verdict TEXT NOT NULL,
+  detail TEXT NOT NULL, metrics JSONB NOT NULL DEFAULT '{}', checked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (day, symbol, kind));
+-- Estratégias (passos de condições, lib/strategy.ts), cada teste no histórico (guardado mesmo se a estratégia for apagada: é o
+-- registro de tudo o que foi testado) e os avisos no Telegram por papel e timeframe.
+CREATE TABLE IF NOT EXISTS strategies (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, def JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS strategy_tests (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  strategy_id INT REFERENCES strategies(id) ON DELETE SET NULL,
+  name TEXT NOT NULL, def_hash TEXT NOT NULL, def JSONB NOT NULL, mode TEXT NOT NULL, market TEXT, symbol TEXT, timeframe TEXT NOT NULL,
+  verdict TEXT NOT NULL, result JSONB NOT NULL, tested_at TIMESTAMPTZ NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS strategy_tests_strategy ON strategy_tests (strategy_id, tested_at DESC);
+CREATE TABLE IF NOT EXISTS strategy_alerts (
+  id SERIAL PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  strategy_id INT NOT NULL REFERENCES strategies(id) ON DELETE CASCADE,
+  market TEXT NOT NULL, symbol TEXT NOT NULL, timeframe TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE (strategy_id, market, symbol, timeframe));

@@ -31,6 +31,10 @@ table { width:100%; border-collapse:collapse; } td,th { text-align:left; padding
 .rail { width:48px; flex:none; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; align-items:center; gap:6px; padding-top:10px; }
 .rail button { width:36px; height:36px; padding:0; display:grid; place-items:center; background:transparent; border-color:transparent; color:var(--mut); }
 .rail button:hover { color:var(--fg); } .rail button.on { background:var(--acc); color:#fff; }
+.rail { overflow-x:hidden; overflow-y:auto; scrollbar-width:none; } .rail.open { width:208px; align-items:stretch; padding-left:6px; padding-right:6px; }
+.rail.open button { width:100%; display:flex; align-items:center; justify-content:flex-start; gap:10px; padding:0 8px; text-align:left; font-size:13px; }
+.rail button svg { flex:none; } .raillabel { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.railtoggle { margin-bottom:4px; }
 .toolpanel { width:340px; flex:none; border-left:1px solid var(--line); background:var(--bg); display:flex; flex-direction:column; }
 .toolpanel header { display:flex; justify-content:space-between; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); }
 .toolbody { padding:12px; overflow:auto; }
@@ -45,12 +49,11 @@ button.follow { align-self:flex-start; font-size:12px; padding:3px 10px; margin-
 .chartcol { flex:1; min-width:0; min-height:0; margin-right:6px; margin-bottom:6px; padding:0; position:relative; overflow:hidden; }
 .chartbox { position:absolute; inset:0; }
 .chartcol > span { padding:12px; display:block; }
-.suggest { width:264px; flex:none; margin-left:0; margin-bottom:6px; overflow-y:auto; scrollbar-width:thin; }
 .sug { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
 .combo { position:relative; }
 .combo-list { position:absolute; z-index:20; top:100%; left:0; min-width:300px; margin:2px 0 0; padding:4px; list-style:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; max-height:320px; overflow:auto; }
 .combo-list li { padding:6px 8px; border-radius:4px; cursor:pointer; } .combo-list li.hi, .combo-list li:hover { background:#222a34; }
-@media (max-width: 900px) { .workspace { flex-direction:column; } .chartcol { flex:2; } .suggest { width:auto; flex:1; margin:0 10px 6px; } .toolpanel { width:280px; } }
+@media (max-width: 900px) { .workspace { flex-direction:column; } .chartcol { flex:2; } .toolpanel { width:280px; } }
 .chips { display:flex; flex-wrap:wrap; gap:4px; } .chips button { padding:3px 8px; font-size:12px; }
 .toolbody th { color:var(--mut); font-weight:normal; font-size:12px; } .toolbody td, .toolbody th { padding:3px 6px; }
 button.danger { background:#da3633; border-color:#da3633; color:#fff; } button.buy { background:#238636; border-color:#238636; } button.sell { background:#da3633; border-color:#da3633; }
@@ -135,3 +138,33 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .robotview .stack h4 { margin-top:4px; }
 .robotview table.robots { display:block; overflow-x:auto; } .robotview table.robots td { white-space:nowrap; }
 .robotchart { height:calc(85vh - 140px); min-height:260px; }
+.opening { display:block; overflow-x:auto; } .opening td { white-space:nowrap; }
+.robotview > .stack > section { margin-bottom:8px; }
+
+/* Barra de status: origem dos dados */
+.statusbar { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; padding:4px 12px; border-top:1px solid var(--line); background:var(--panel); font-size:12px; }
+.statusbar .seg button { font-size:12px; padding:1px 8px; line-height:18px; }
+.sb-group { display:inline-flex; align-items:center; gap:6px; }
+.sb-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; }
+.sb-chip.ok { color:var(--fg); } .sb-chip.warn { color:#d29922; } .sb-chip.error { color:#f85149; font-weight:600; } .sb-chip.off { color:var(--mut); }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; flex:none; background:#6e7681; }
+.dot.ok { background:#26a69a; } .dot.warn { background:#d29922; } .dot.error { background:#f85149; } .dot.idle, .dot.off { background:#6e7681; }
+.sb-sources { display:inline-flex; align-items:center; gap:12px; font-size:12px; padding:1px 8px; line-height:18px; }
+.sb-src { display:inline-flex; align-items:center; gap:5px; } .sb-src.unused { opacity:.45; }
+.sb-panel { position:absolute; right:12px; bottom:calc(100% + 4px); z-index:20; width:min(560px, calc(100vw - 80px)); max-height:70vh; overflow:auto; padding:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 24px #0008; }
+.sb-panel p { margin:6px 0; } .sb-panel td { vertical-align:top; } .sb-panel tr.unused { opacity:.55; } .sb-bad { color:#f85149; }
+.srctag { margin-left:6px; font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:8px; padding:1px 6px; font-weight:400; } .srctag.profit { color:#26a69a; border-color:#26a69a; }
+.latetag.err { color:#f85149; border-color:#f85149; }
+
+/* Aba Estratégias */
+.strat h4 { margin:0 0 6px; } .strat .row { align-items:center; }
+.stratstep { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; display:grid; gap:6px; }
+.condrow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 0; border-top:1px dashed var(--line); } .condrow:first-of-type { border-top:0; }
+.condrow input, .condrow select { height:30px; }
+.describe { margin:8px 0 0; padding-left:20px; display:grid; gap:2px; }
+.verdict { display:inline-block; padding:1px 9px; border-radius:10px; border:1px solid var(--line); font-size:12px; font-weight:600; }
+.verdict.aprovada { color:#26a69a; border-color:#26a69a; } .verdict.reprovada { color:#ef5350; border-color:#ef5350; } .verdict.inconclusiva { color:#d29922; border-color:#d29922; }
+.criteria { list-style:none; padding:0; margin:6px 0; display:grid; gap:3px; }
+.curves { margin:0; } .curves svg { width:100%; height:auto; max-height:200px; background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+.curves figcaption { font-size:12px; margin-top:4px; } .legend { margin-right:12px; white-space:nowrap; } .legend i { display:inline-block; width:10px; height:3px; margin-right:5px; vertical-align:middle; }
+.scrollx { overflow-x:auto; } .scrollx td { white-space:nowrap; }

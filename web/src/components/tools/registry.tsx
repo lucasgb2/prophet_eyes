@@ -13,6 +13,7 @@ import ValidatePanel from './ValidatePanel';
 import ScanPanel from './ScanPanel';
 import PortfolioPanel from './PortfolioPanel';
 import PerformancePanel from './PerformancePanel';
+import SuggestPanel, { type SuggestCtx } from './SuggestPanel';
 import type { IndicatorId } from '@/lib/indicators';
 
 /** Contexto repassado a cada ferramenta da barra lateral (a aba/ativo atual). */
@@ -33,10 +34,12 @@ export type ToolCtx = {
   preset?: { symbol: string; indicator: IndicatorId } | null;
   /** O plano da brapi bloqueia este timeframe para este papel? */
   blocked?: (tf: string, p: { market: string; symbol: string }) => boolean;
+  /** Ranking dos indicadores da aba (painel “Indicadores sugeridos”). */
+  suggest?: SuggestCtx;
 };
 
 /** `markets`: em quais mercados a ferramenta aparece (ausente = todos). */
-export type Tool = { id: string; title: string; icon: ReactNode; /** Texto da ajuda (“?”): a pergunta que a ferramenta responde e como. */ help?: { question: string; text: ReactNode }; markets?: MarketId[]; /** Abre numa janela larga em vez do painel lateral. */ modal?: boolean; /** Ocupa a tela principal, numa aba própria ao lado das abas dos papéis. */ tab?: boolean; Panel: ComponentType<{ ctx: ToolCtx }> };
+export type Tool = { id: string; title: string; /** Nome curto mostrado na barra lateral expandida (ausente = o título). */ label?: string; icon: ReactNode; /** Texto da ajuda (“?”): a pergunta que a ferramenta responde e como. */ help?: { question: string; text: ReactNode }; markets?: MarketId[]; /** Abre numa janela larga em vez do painel lateral. */ modal?: boolean; /** Ocupa a tela principal, numa aba própria ao lado das abas dos papéis. */ tab?: boolean; Panel: ComponentType<{ ctx: ToolCtx }> };
 
 const svg = (d: ReactNode) => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
@@ -50,6 +53,7 @@ export const TOOLS: Tool[] = [
   {
     id: 'ajuda',
     title: 'Ajuda: o que cada ferramenta faz',
+    label: 'Ajuda',
     modal: true,
     icon: svg(<><circle cx="12" cy="12" r="9" /><path d="M9.2 9.2a2.8 2.8 0 0 1 5.5.8c0 1.9-2.7 2.3-2.7 3.8M12 17h.01" /></>),
     Panel: HelpPanel,
@@ -69,6 +73,13 @@ export const TOOLS: Tool[] = [
     modal: true,
     icon: svg(<><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4M11 8v3l2 2" /></>),
     Panel: ScanPanel,
+  },
+  {
+    id: 'sugeridos',
+    help: { question: 'Qual indicador costuma funcionar neste papel?', text: 'Ordena os indicadores do papel e do timeframe da aba por quanto as compras de cada um superaram, no passado, comprar em um candle qualquer (a régua), e mostra o preço de fechamento que faria cada um dar sinal hoje. “Aplicar” liga no gráfico; “Acompanhar” abre a aba Robôs já com ele. Não é recomendação: confira quantas compras há e se a vantagem se repete nas duas metades.' },
+    title: 'Indicadores sugeridos',
+    icon: svg(<><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z" /></>),
+    Panel: SuggestPanel,
   },
   {
     id: 'telegram',
@@ -150,14 +161,17 @@ function HelpPanel() {
           <tbody>{TOOLS.filter((t) => t.help).map((t) => (
             <tr key={t.id}><td><span className="helptool">{t.icon}<b>{t.title}</b></span></td><td>{t.help!.question}</td><td>{t.help!.text}</td></tr>))}</tbody>
         </table>
+        <p className="muted">O botão no topo da barra (« e ») expande a barra para mostrar o nome de cada ferramenta e a recolhe para só os ícones. A escolha fica guardada neste navegador.</p>
       </section>
       <section>
         <h4>Na tela principal</h4>
         <ul>
           <li><b>Sino de sinais:</b> um só para tudo. Ligado, avisa quando qualquer indicador der sinal: no navegador, para a aba que está aberta; pelo Telegram, para todas as abas, mesmo com o app fechado.</li>
           <li><b>Indicadores:</b> ligam e desligam os desenhos no gráfico. O “?” ao lado explica cada um. O VWAP só existe em timeframes de minutos.</li>
-          <li><b>Indicadores sugeridos:</b> quanto as compras de cada um superaram, no passado, comprar em um candle qualquer. “Aplicar” liga no gráfico; “Acompanhar” abre a aba Robôs já com ele.</li>
-          <li><b>Preço real:</b> atualiza o último candle ao vivo.</li>
+          <li><b>Aba Estratégias:</b> monte um sinal de compra em passos (por exemplo: recuo até a EMA 21, IFR virando perto de 45, rompimento da máxima com volume), teste no histórico comparando com o BOVA11 e com preços embaralhados, e só então ligue o aviso no Telegram. Nunca envia ordens. O modelo pronto é a regra do exemplo.</li>
+          <li><b>Aba Estudos:</b> perguntas testadas contra o passado, como o que acontece entrando na abertura do pregão (com dados do Yahoo ou os minutos gravados do Profit), e a conferência diária dos dados do Profit.</li>
+          <li><b>Preço real:</b> atualiza o último candle ao vivo. Na B3 vem do Profit (tempo real) quando a ponte está ligada; senão, do yfinance e, por último, da brapi.</li>
+          <li><b>Barra de status (rodapé):</b> mostra de onde vêm o preço e os candles e avisa em vermelho quando nenhuma fonte entrega. Em “Origem dos dados” você escolhe: <b>Automático</b> (usa o Profit e cai para as APIs se ele falhar), <b>Só Profit</b> (sem cair para outra fonte; os candles são os de minuto gravados pela ponte) ou <b>Só APIs</b> (yfinance e brapi, ignora o Profit). Robôs, alertas e o Telegram usam sempre o Automático.</li>
         </ul>
       </section>
       <section>

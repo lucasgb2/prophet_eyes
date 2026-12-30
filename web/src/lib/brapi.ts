@@ -1,4 +1,5 @@
 import type { Candle, Timeframe } from './types';
+import type { Quote } from './quote';
 import { FREE_TICKERS, INITIAL_RANGE, clampRange, parseAllowedIntervals, parseAllowedRanges } from './ranges';
 
 // Ranges liberados pelo plano da brapi: vem de BRAPI_RANGES ou é aprendido da mensagem de erro (400).
@@ -46,6 +47,7 @@ export async function fetchCandles(symbol: string, tf: Timeframe, range?: string
   if (allowedIntervals && !allowedIntervals.includes(tf) && !FREE_TICKERS.includes(symbol.toUpperCase())) {
     const err: any = new Error(`O timeframe ${tf} não está disponível no seu plano da brapi (permitidos: ${allowedIntervals.join(', ')}).`);
     err.status = 400;
+    err.planBlocked = true; // erro nosso, antes de chamar a brapi: não conta como falha dela
     throw err; // evita uma requisição que sabemos que será recusada
   }
   const url = new URL(`https://brapi.dev/api/quote/${encodeURIComponent(symbol.toUpperCase())}`);
@@ -82,4 +84,23 @@ export async function searchAssets(q: string): Promise<{ symbol: string; name: s
   return (json?.stocks ?? [])
     .filter((s: any) => typeof s.stock === 'string' && /^[A-Z0-9]{4,8}$/.test(s.stock))
     .map((s: any) => ({ symbol: s.stock, name: String(s.name ?? s.stock) }));
+}
+
+/** Lê a cotação da resposta da brapi (/api/quote/PETR4, sem intervalo). Lança erro se faltar o preço. */
+export function parseBrapiQuote(json: any, symbol: string, nowS = Date.now() / 1000): Quote {
+  const r = json?.results?.[0];
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const price = num(r?.regularMarketPrice);
+  if (price == null || price <= 0) throw new Error('a brapi não trouxe o preço do papel');
+  const prev = num(r?.regularMarketPreviousClose);
+  const change = num(r?.regularMarketChangePercent) ?? (prev ? (price / prev - 1) * 100 : null);
+  const at = typeof r?.regularMarketTime === 'string' || typeof r?.regularMarketTime === 'number' ? new Date(r.regularMarketTime).getTime() / 1000 : NaN;
+  return { symbol, price, previousClose: prev && prev > 0 ? prev : null, changePct: change, source: 'brapi', fetchedAt: Math.floor(Number.isFinite(at) && at > 0 && at <= nowS + 60 ? at : nowS) };
+}
+
+/** Preço atual pela brapi (reserva do yfinance). Uma requisição simples, sem histórico. */
+export async function fetchQuote(symbol: string): Promise<Quote> {
+  const res = await fetch(`https://brapi.dev/api/quote/${encodeURIComponent(symbol.toUpperCase())}`, { headers: headers(), signal: AbortSignal.timeout(8000), cache: 'no-store' });
+  if (!res.ok) await fail(res);
+  return parseBrapiQuote(await res.json(), symbol.toUpperCase());
 }
