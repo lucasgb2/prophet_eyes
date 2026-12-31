@@ -73,7 +73,7 @@ services:
       PGUSER: prophet
       PGDATABASE: prophet
       PGPASSWORD: ${POSTGRES_PASSWORD:?defina no .env}
-      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
     volumes:
       - ./deploy/backup.sh:/backup.sh:ro
       - ./backups:/backups

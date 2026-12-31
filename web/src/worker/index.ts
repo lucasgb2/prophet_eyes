@@ -16,6 +16,7 @@ import { latestSignals, signalBody, signalKey, signalTitle } from '../lib/signal
 import { ensureSchema } from '../lib/schema';
 import { telegram } from '../lib/telegram';
 import { beat } from '../lib/heartbeat';
+import { saveIntraday } from '../lib/intraday-store';
 import { setScanStatus, updateScan } from '../lib/scan-store';
 import type { TaskName } from '../lib/health';
 import type { Timeframe } from '../lib/types';
@@ -159,9 +160,28 @@ async function scanTick() {
   } finally { scanBusy = false; }
 }
 
+/** Candles de 5 minutos das ações mais negociadas: um pedido por papel e por pregão, depois que sai o arquivo da B3. */
+let minutesBusy = false, minutesRetryAt = 0;
+async function minutesTick() {
+  if (minutesBusy || Date.now() < minutesRetryAt) return;
+  minutesBusy = true;
+  try {
+    await ensureSchema();
+    const r = await saveIntraday();
+    if (r.tried) console.log(`5 minutos: ${r.saved} candles novos, ${r.papers - r.failed.length} de ${r.papers} papéis em dia${r.failed.length ? ` (faltam ${r.failed.join(' ')})` : ''}`);
+    if (r.failed.length) minutesRetryAt = Date.now() + 3 * 3600_000;
+    if (r.failed.length <= r.papers / 2) await beat('minutos'); // um ou outro papel sem dado não é a gravação parada
+  } catch (e) {
+    minutesRetryAt = Date.now() + 3600_000;
+    console.error('5 minutos (tenta de novo em 1 h):', (e as Error).message);
+  } finally { minutesBusy = false; }
+}
+
 console.log('worker iniciado');
 setInterval(scanTick, 10 * 60_000);
 scanTick();
+setInterval(minutesTick, 5 * 60_000);
+minutesTick();
 setInterval(() => newsBellTick().catch(console.error), INTERVAL_MS);
 newsBellTick().catch(console.error);
 setInterval(() => newsTick().catch(console.error), NEWS_EVERY_MS + 5000); // um pouco depois do limite de 15 min

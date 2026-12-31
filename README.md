@@ -35,7 +35,7 @@ docker compose up -d --build  # reconstrói web, worker e quotes
 No navegador, faça um recarregamento forçado (Ctrl+Shift+R). Para conferir o que está rodando: `docker compose images` (data de criação) e `git log -1`.
 
 ## Backup e restauração
-O serviço `backup` grava uma cópia do banco por dia em `./backups` (14 mais recentes; ajuste com `BACKUP_KEEP`).
+O serviço `backup` grava uma cópia do banco por dia em `./backups` (as 7 mais recentes: a de domingo apaga a do domingo passado; ajuste com `BACKUP_KEEP`).
 
 ```bash
 docker compose exec backup bash /backup.sh now                  # cópia na hora

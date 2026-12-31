@@ -86,11 +86,15 @@ CANDLES = {"1m": ("7d", "1m"), "5m": ("60d", "5m"), "15m": ("60d", "15m"), "30m"
            "60m": ("730d", "60m"), "1d": ("5y", "1d"), "1wk": ("5y", "1wk"), "1mo": ("10y", "1mo")}
 
 
+def _candles_ttl(key: str) -> int:
+    return 300 if key.endswith((":1d", ":1wk", ":1mo")) else 60
+
+
 def get_candles(symbol: str, tf: str) -> dict:
     """Candles de um papel da B3 (reserva da brapi). Sem ajuste por proventos, como a brapi."""
     now = time.time()
     key = f"c:{symbol}:{tf}"
-    ttl = 60 if tf in ("1m", "5m", "15m", "30m", "60m") else 300
+    ttl = _candles_ttl(key)
     with _lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < ttl:
@@ -104,6 +108,8 @@ def get_candles(symbol: str, tf: str) -> dict:
     data = {"symbol": symbol, "tf": tf,
             "candles": [[int(t.timestamp()), float(o), float(h), float(l), float(c), float(v)] for t, o, h, l, c, v in rows]}
     with _lock:
+        for old in [k for k, (at, _) in _cache.items() if k.startswith("c:") and now - at >= _candles_ttl(k)]:
+            del _cache[old]  # o worker pede dezenas de papéis em 5 minutos por dia, e cada lista ocupa megabytes
         _cache[key] = (now, data)
     return data
 

@@ -12,6 +12,8 @@ export const TASKS = {
   dados: { label: 'Atualização dos candles', maxMs: 30 * MIN },
   varredura: { label: 'Varredura de papéis', maxMs: 6 * 60 * MIN },
   conferencia: { label: 'Conferência diária dos dados do Profit', maxMs: 6 * 60 * MIN },
+  // sem pressa: o Yahoo guarda 60 pregões, e a passada seguinte recupera os que faltarem
+  minutos: { label: 'Gravação dos candles de 5 minutos', maxMs: 72 * 60 * MIN },
   backup: { label: 'Backup do banco', maxMs: 36 * 60 * MIN },
 } as const;
 

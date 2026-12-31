@@ -12,7 +12,8 @@ test('tudo em dia não gera problema', () => {
 
 test('cada tarefa tem o seu prazo', () => {
   assert.deepEqual(names(assess(all(NOW - 20 * MIN), NOW, NOW)), ['alertas', 'sinais', 'robos', 'estrategias', 'diario', 'stops', 'resumo']);
-  assert.deepEqual(names(assess(all(NOW - 37 * 60 * MIN), NOW, NOW)), Object.keys(TASKS));
+  assert.deepEqual(names(assess(all(NOW - 37 * 60 * MIN), NOW, NOW)), Object.keys(TASKS).filter((n) => n !== 'minutos'));
+  assert.deepEqual(names(assess(all(NOW - 73 * 60 * MIN), NOW, NOW)), Object.keys(TASKS));
 });
 
 test('sem registro só vira problema depois do prazo contado do início', () => {

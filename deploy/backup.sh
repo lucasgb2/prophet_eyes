@@ -5,8 +5,8 @@
 set -uo pipefail
 
 DIR=${BACKUP_DIR:-/backups}
-KEEP=${BACKUP_KEEP:-14}
-[[ $KEEP =~ ^[1-9][0-9]*$ ]] || KEEP=14
+KEEP=${BACKUP_KEEP:-7}   # uma semana: a cópia de domingo apaga a do domingo passado
+[[ $KEEP =~ ^[1-9][0-9]*$ ]] || KEEP=7
 umask 077
 
 log() { echo "$(date -u +%FT%TZ) backup: $*"; }

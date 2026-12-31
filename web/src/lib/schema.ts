@@ -101,6 +101,11 @@ async function run() {
         open DOUBLE PRECISION NOT NULL, high DOUBLE PRECISION NOT NULL, low DOUBLE PRECISION NOT NULL, close DOUBLE PRECISION NOT NULL,
         qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION,
         PRIMARY KEY (symbol, ts));
+      -- Candles de 5 minutos das ações mais negociadas, guardados para sempre (lib/intraday-store.ts). Preços nominais do yfinance,
+      -- conferidos com o arquivo da B3. REAL basta para preço em centavos e ocupa a metade.
+      CREATE TABLE IF NOT EXISTS intraday_5m (
+        symbol TEXT NOT NULL, ts TIMESTAMPTZ NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
+        volume DOUBLE PRECISION NOT NULL, PRIMARY KEY (symbol, ts));
       -- Último acerto e último erro de cada fonte de dados (yfinance, brapi, Binance), para a barra de status.
       CREATE TABLE IF NOT EXISTS source_health (
         source TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, err_at TIMESTAMPTZ, err_msg TEXT);
@@ -153,13 +158,15 @@ async function run() {
         exchange TEXT NOT NULL, env TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL, type TEXT NOT NULL,
         quantity TEXT, price TEXT, mode TEXT NOT NULL, ok BOOLEAN NOT NULL, result JSONB,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now());`);
-    // sem TimescaleDB, as duas ficam como tabelas comuns
+    // sem TimescaleDB, as três ficam como tabelas comuns
     try { await client.query("SELECT create_hypertable('candles','ts', if_not_exists => true)"); } catch { /* idem */ }
-    try {
-      await client.query("SELECT create_hypertable('scan_daily','ts', chunk_time_interval => interval '365 days', create_default_indexes => false, migrate_data => true, if_not_exists => true)");
-      const { rows: on } = await client.query("SELECT compression_enabled AS yes FROM timescaledb_information.hypertables WHERE hypertable_name='scan_daily'");
-      if (!on[0]?.yes) await client.query("ALTER TABLE scan_daily SET (timescaledb.compress, timescaledb.compress_segmentby='symbol', timescaledb.compress_orderby='ts')");
-    } catch (e) { console.error('scan_daily sem compressão:', (e as Error).message); }
+    for (const [table, days] of [['scan_daily', 365], ['intraday_5m', 30]]) {
+      try {
+        await client.query(`SELECT create_hypertable('${table}','ts', chunk_time_interval => interval '${days} days', create_default_indexes => false, migrate_data => true, if_not_exists => true)`);
+        const { rows: on } = await client.query('SELECT compression_enabled AS yes FROM timescaledb_information.hypertables WHERE hypertable_name=$1', [table]);
+        if (!on[0]?.yes) await client.query(`ALTER TABLE ${table} SET (timescaledb.compress, timescaledb.compress_segmentby='symbol', timescaledb.compress_orderby='ts')`);
+      } catch (e) { console.error(table, 'sem compressão:', (e as Error).message); }
+    }
     // bancos que já tinham a lista de ativos recebem o índice (a semente abaixo só roda em banco vazio)
     await client.query("INSERT INTO assets(symbol,name) VALUES ('^BVSP','Ibovespa (índice)') ON CONFLICT DO NOTHING");
     const { rows } = await client.query('SELECT count(*)::int AS n FROM assets');
