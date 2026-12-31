@@ -37,7 +37,7 @@ export type TestSummary = {
   current: boolean;
   /** Feito com a régua de uma versão antiga do teste. */
   oldRuler: boolean;
-  n: number; winRate: number | null; meanPct: number | null; profitFactor: number | null; avgBars: number | null; perPaperYear: number | null;
+  n: number; winRate: number | null; meanPct: number | null; /** Só no teste em um papel. */ totalReturnPct: number | null; buyHoldPct: number | null; profitFactor: number | null; avgBars: number | null; perPaperYear: number | null;
   edgePct: number | null; ciLow: number | null; ciHigh: number | null; notAbove: number | null; bovaEdgePct: number | null;
   /** Em que dados: quantos papéis, de quando a quando e, nas ações da B3, quando saiu a primeira operação. */
   papers: number; from: number | null; to: number | null; firstAt: number | null;
@@ -72,7 +72,7 @@ export async function listStrategies(userId: number): Promise<{ strategies: Stra
       `SELECT DISTINCT ON (strategy_id, def_hash, mode, market, symbol, timeframe, result->'v')
               id, strategy_id AS "strategyId", def_hash AS hash, mode, market, symbol, timeframe, verdict, extract(epoch from tested_at)::float8 AS "testedAt",
               coalesce((result->>'v')::int, 1) AS v, (result->>'n')::int AS n, (result->>'winRate')::float8 AS "winRate", (result->>'meanPct')::float8 AS "meanPct",
-              (result->>'profitFactor')::float8 AS "profitFactor", (result->>'avgBars')::float8 AS "avgBars", (result->>'perPaperYear')::float8 AS "perPaperYear",
+              (result->>'totalReturnPct')::float8 AS "totalReturnPct", (result->>'buyHoldPct')::float8 AS "buyHoldPct", (result->>'profitFactor')::float8 AS "profitFactor", (result->>'avgBars')::float8 AS "avgBars", (result->>'perPaperYear')::float8 AS "perPaperYear",
               (result->'ruler'->>'edgePct')::float8 AS "edgePct", (result->'ruler'->>'ciLow')::float8 AS "ciLow", (result->'ruler'->>'ciHigh')::float8 AS "ciHigh",
               (result->'ruler'->>'notAbove')::float8 AS "notAbove", (result->'bova'->>'edgePct')::float8 AS "bovaEdgePct",
               (result->>'papers')::int AS papers, (result->>'from')::float8 AS "from", (result->>'to')::float8 AS "to", (result->'sums'->0->>'t')::float8 AS "firstAt"
@@ -175,7 +175,11 @@ export async function liquidStocks(count = 20): Promise<string[]> {
 
 export class TestError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
 
-const bovaCandles = () => bovaDaily().catch((e) => { throw new TestError(`Não foi possível obter o BOVA11 para comparar: ${(e as Error).message}`, 502); });
+/** O BOVA11 do dia: obrigatório só para a regra que olha a variação dele. Nas outras é uma comparação opcional, e a falta dele não impede o teste. */
+const bovaCandles = (def: Strategy) => bovaDaily().catch((e) => {
+  if (!usesMarket(def)) return null;
+  throw new TestError(`Esta estratégia olha a variação do BOVA11, e não foi possível obter os candles dele: ${(e as Error).message}`, 502);
+});
 /** Só candles fechados: um candle pela metade daria sinal com um fechamento que ainda não existe. */
 const paperCandles = (symbol: string, tf: Timeframe, market: MarketId) =>
   testCandles(symbol, tf, market).then((candles) => candles.slice(0, closedCount(candles, tf, market)), (e) => { throw new TestError(`Não foi possível obter os candles de ${symbol}: ${(e as Error).message}`, 502); });
@@ -198,13 +202,13 @@ export async function runStrategyTest(userId: number, id: number, p: TestParams)
   if (no) throw new TestError(no);
   let result: StrategyTest;
   if (p.mode === 'universe') {
-    const [papers, bova] = await Promise.all([loadUniverse(), bovaCandles()]);
+    const [papers, bova] = await Promise.all([loadUniverse(), bovaCandles(def)]);
     if (!papers.length) throw new TestError('O diário das ações da B3 ainda está sendo carregado.', 409);
     result = await testStrategyInTurns(papers, def, 'universe', { timeframe: '1d', market: 'b3', bova });
   } else {
     const candles = await paperCandles(p.symbol, p.timeframe, p.market), need = Math.max(HISTORY.minCandles, warmup(def) + 1);
     if (candles.length < need) throw new TestError(`${p.symbol} tem só ${candles.length} candles em ${p.timeframe}: esta estratégia precisa de pelo menos ${need} para ser testada.`);
-    const bova = p.timeframe === '1d' && p.market === 'b3' ? await bovaCandles() : null;
+    const bova = p.timeframe === '1d' && p.market === 'b3' ? await bovaCandles(def) : null;
     result = await testStrategyInTurns([{ symbol: p.symbol, candles, eligible: candles.map(() => true) }], def, 'symbol', { timeframe: p.timeframe, market: p.market, symbol: p.symbol, bova });
   }
   const testId = (await pool.query(
@@ -228,7 +232,7 @@ export async function testChart(userId: number, testId: number, symbol: string):
   const papers = universal ? (await loadUniverse()).filter((p) => p.symbol === name)
     : [await paperCandles(name, t.timeframe, t.market).then((candles): Paper => ({ symbol: name, candles, eligible: candles.map(() => true) }))];
   if (!papers.length) throw new TestError('esse papel não está no teste', 404);
-  const chart = strategyChart(papers.map((p) => cutPaper(p, t.from, t.to, universal ? UNIVERSE.minCandles : 1)).filter((p) => p.candles.length), def, usesMarket(def) ? await bovaCandles() : null);
+  const chart = strategyChart(papers.map((p) => cutPaper(p, t.from, t.to, universal ? UNIVERSE.minCandles : 1)).filter((p) => p.candles.length), def, usesMarket(def) ? await bovaCandles(def) : null);
   return { ...chart, symbol: name, market: universal ? 'b3' : t.market, timeframe: t.timeframe, def };
 }
 

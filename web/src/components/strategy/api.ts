@@ -31,6 +31,14 @@ export async function call(url: string, method = 'GET', body?: unknown): Promise
   return { ok: !!r?.ok, status: r?.status ?? 0, body: b, error: b?.error ?? (r ? `erro ${r.status}` : 'sem conexão com o Prophet') };
 }
 
+const BOVA_KEY = 'prophet_bova';
+/** Comparar com o BOVA11? Desligado até a pessoa pedir; a escolha vale para a biblioteca e para o desempenho e fica neste navegador. */
+export function useBova(): [on: boolean, set: (v: boolean) => void] {
+  const [on, setOn] = useState(false);
+  useEffect(() => { try { setOn(localStorage.getItem(BOVA_KEY) === '1'); } catch {} }, []);
+  return [on, (v) => { setOn(v); try { localStorage.setItem(BOVA_KEY, v ? '1' : '0'); } catch {} }];
+}
+
 export type Checked = PaperData & { error: string | null };
 /** O histórico que há do papel escolhido para testar. null: ainda conferindo, ou a base são as ações da B3. */
 export function usePaperData(b: Base): Checked | null {

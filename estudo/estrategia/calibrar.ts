@@ -37,7 +37,7 @@ function rebuild(c: Candle[], map: Map<number, Block>, source: Map<number, numbe
 }
 
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
-const stats = CATALOG.map((t) => ({ t, edges: [] as number[], n: [] as number[], passed: 0, tests: 0, only: {} as Record<string, number> }));
+const stats = CATALOG.map((t) => ({ t, edges: [] as number[], n: [] as number[], passed: 0, /** Também acima do BOVA11: o sexto critério, até 30/12/2026. */ withBova: 0, tests: 0, only: {} as Record<string, number> }));
 for (let r = 0; r < Number(runs); r++) {
   const rand = rng(Number(seed0) * 1_000_003 + r);
   const source = new Map(calendar.map((d) => [d, calendar[Math.floor(rand() * calendar.length)]]));
@@ -46,16 +46,17 @@ for (let r = 0; r < Number(runs); r++) {
   for (const s of stats) {
     const quick = testStrategy(papers, s.t.def, 'universe', { timeframe: '1d', bova: index, placebo: false });
     s.edges.push(quick.ruler.edgePct ?? 0); s.n.push(quick.n); s.tests++;
-    for (const c of quick.criteria) if (c.ok) s.only[c.id] = (s.only[c.id] ?? 0) + 1;
+    const above = (quick.bova?.edgePct ?? 0) > 0;
+    for (const id of [...quick.criteria.flatMap((c) => (c.ok ? c.id : [])), ...(above ? ['bova'] : [])]) s.only[id] = (s.only[id] ?? 0) + 1;
     // o placebo é a parte lenta: só interessa a quem passou em todo o resto
-    if (quick.criteria.every((c) => c.ok || c.id === 'placebo') && testStrategy(papers, s.t.def, 'universe', { timeframe: '1d', bova: index }).verdict === 'aprovada') s.passed++;
+    if (quick.criteria.every((c) => c.ok || c.id === 'placebo') && testStrategy(papers, s.t.def, 'universe', { timeframe: '1d', bova: index }).verdict === 'aprovada') { s.passed++; if (above) s.withBova++; }
   }
   console.error(`universo ${r + 1} de ${runs}`);
 }
 console.log('estratégia | operações por universo | vantagem média (p.p.) ± erro | passou em cada critério (sem o placebo) | aprovada');
 for (const s of stats) {
   const m = mean(s.edges), sd = Math.sqrt(mean(s.edges.map((x) => (x - m) ** 2)) * (s.edges.length / (s.edges.length - 1)));
-  console.log(`${s.t.key} | ${Math.round(mean(s.n))} | ${m.toFixed(3)} ± ${(sd / Math.sqrt(s.edges.length)).toFixed(3)} | ${['media', 'regua', 'intervalo', 'metades', 'bova'].map((k) => `${k} ${s.only[k] ?? 0}`).join(', ')} de ${s.tests} | ${s.passed}`);
+  console.log(`${s.t.key} | ${Math.round(mean(s.n))} | ${m.toFixed(3)} ± ${(sd / Math.sqrt(s.edges.length)).toFixed(3)} | ${['media', 'regua', 'intervalo', 'metades', 'bova'].map((k) => `${k} ${s.only[k] ?? 0}`).join(', ')} de ${s.tests} | ${s.passed} (${s.withBova} também acima do BOVA11)`);
 }
-const tests = stats.reduce((a, s) => a + s.tests, 0), passed = stats.reduce((a, s) => a + s.passed, 0);
-console.log(`total: ${passed} aprovações em ${tests} testes; vantagem média geral ${mean(stats.flatMap((s) => s.edges)).toFixed(3)} p.p.`);
+const tests = stats.reduce((a, s) => a + s.tests, 0), passed = stats.reduce((a, s) => a + s.passed, 0), withBova = stats.reduce((a, s) => a + s.withBova, 0);
+console.log(`total: ${passed} aprovações em ${tests} testes (${withBova} se o BOVA11 fosse critério); vantagem média geral ${mean(stats.flatMap((s) => s.edges)).toFixed(3)} p.p.`);

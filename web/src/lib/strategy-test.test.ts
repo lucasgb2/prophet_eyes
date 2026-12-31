@@ -138,10 +138,12 @@ test('poucas operações: inconclusiva, mesmo que o número pareça bom', () => 
   assert.equal(r.minTrades, 30);
 });
 
-test('BOVA11 nas mesmas datas: só no diário, com o critério e as contas', () => {
+test('BOVA11 nas mesmas datas: só no diário, só como informação, e as contas', () => {
   const c = series(1500, 21, 1.2), bova = series(1500, 77, 0);
   const d = testStrategy([paper(c)], bullish, 'symbol', { timeframe: '1d', bova });
-  assert.ok(d.criteria.some((x) => x.id === 'bova'));
+  // com ou sem o BOVA11, os critérios, o veredito e o resto do teste são os mesmos
+  const without = testStrategy([paper(c)], bullish, 'symbol', { timeframe: '1d' });
+  assert.deepEqual(d.criteria, without.criteria); assert.equal(d.verdict, without.verdict); assert.equal(d.totalReturnPct, without.totalReturnPct);
   assert.ok(d.bova && d.bova.trades > 100 && d.bova.edgePct != null && d.bova.holdPct != null);
   assert.ok(d.series.every((x) => x.b != null));
   const edge = d.bova!.edgePct!;
@@ -151,7 +153,7 @@ test('BOVA11 nas mesmas datas: só no diário, com o critério e as contas', () 
   assert.equal(d.trades.length, 200);
   assert.ok(Math.abs(diffs.reduce((x, y) => x + y, 0) / diffs.length - edge) < 1.5, 'mesma ordem de grandeza nas últimas 200');
   const intraday = testStrategy([paper(c)], bullish, 'symbol', { timeframe: '15m', bova });
-  assert.equal(intraday.bova, null); assert.ok(!intraday.criteria.some((x) => x.id === 'bova'));
+  assert.equal(intraday.bova, null);
 });
 
 test('universo: elegível só entre os maiores do dia, e papel curto fica de fora', () => {

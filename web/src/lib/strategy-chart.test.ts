@@ -5,7 +5,7 @@ import { sameRules, previous, strategyPlan } from './strategy';
 import { CATALOG } from './strategy-catalog';
 import { guides, strategyChart } from './strategy-chart';
 import { paperTrades, rng, testStrategy, type Criterion, type Paper, type StrategyTest } from './strategy-test';
-import { explainVerdict, howLong, paperBasis, universeBasis, usedLess } from './strategy-text';
+import { helpAnswer, howLong, judged, paperBasis, profitAnswer, universeBasis, usedLess } from './strategy-text';
 import type { Candle } from './types';
 
 const DAY = 86400, T0 = Date.UTC(2020, 0, 2, 3) / 1000;
@@ -85,29 +85,54 @@ test('curva: conta as operações abertas no fim, e o BOVA11 parte de 100 no pri
   assert.ok(Math.abs(r.series.at(-1)!.b! - bova.at(-1)!.close / bova[0].open) < 1e-12);
 });
 
-test('o veredito em uma frase: fala do que pesou primeiro e não cita a régua nova em teste antigo', () => {
-  const ids = ['media', 'regua', 'intervalo', 'placebo', 'metades', 'bova'];
-  const r = (over: Partial<StrategyTest>, fails: string[] = []): StrategyTest => ({
-    v: 2, mode: 'universe', symbol: null, n: 400, minTrades: 100, meanPct: 0.8, verdict: fails.length ? 'reprovada' : 'aprovada',
-    ruler: { meanPct: 0.3, edgePct: 0.5, ciLow: 0.1, ciHigh: 0.9, notAbove: 0.01 }, criteria: ids.map((id): Criterion => ({ id, label: id, ok: !fails.includes(id), detail: id === 'intervalo' ? 'de -0,10 a +1,10 p.p.' : '' })), ...over,
-  } as StrategyTest);
-  assert.match(explainVerdict(r({})), /^Passou em todos os critérios: .*\+0,50 p\.p\. a mais que comprar todas as ações líquidas/);
-  assert.match(explainVerdict(r({ n: 40, verdict: 'inconclusiva' })), /^São só 40 operações, e é preciso ter 100/);
-  assert.match(explainVerdict(r({ n: 1, verdict: 'inconclusiva' })), /^São só 1 operação,/);
-  assert.equal(explainVerdict(r({ n: 0, verdict: 'inconclusiva' })), 'A regra não deu nenhum sinal no período.');
-  assert.match(explainVerdict(r({ meanPct: -0.2, ruler: { meanPct: 0, edgePct: -0.2, ciLow: -1, ciHigh: 1, notAbove: null } }, ['media', 'regua'])), /^Perdeu dinheiro: -0,20% .* Foi pior que comprar todas .* Falhou em 2 de 6 critérios\.$/);
-  assert.match(explainVerdict(r({}, ['intervalo'])), /ainda cabe no acaso \(o intervalo de 95% vai de -0,10 a \+1,10 p\.p\.\)\. Falhou em 1 de 6/);
-  assert.match(explainVerdict(r({}, ['placebo'])), /^Preços embaralhados/);
-  assert.match(explainVerdict(r({}, ['metades'])), /^O ganho veio de uma parte do período/);
-  assert.match(explainVerdict(r({}, ['bova'])), /BOVA11/);
-  assert.match(explainVerdict(r({ v: undefined as never, mode: 'symbol', symbol: 'PETR4' }, ['regua', 'intervalo'])), /a régua antiga/);
-  for (const text of [explainVerdict(r({})), explainVerdict(r({}, ids))]) assert.ok(!/\.\./.test(text), text);
+const answered = (over: Partial<StrategyTest> = {}, fails: string[] = []): StrategyTest => ({
+  v: 2, mode: 'universe', market: 'b3', symbol: null, n: 400, minTrades: 100, meanPct: 0.8, totalReturnPct: null, openAtEnd: 0, verdict: fails.length ? 'reprovada' : 'aprovada',
+  ruler: { meanPct: 0.3, edgePct: 0.5, ciLow: 0.1, ciHigh: 0.9, notAbove: 0.01 },
+  criteria: ['media', 'regua', 'intervalo', 'placebo', 'metades'].map((id): Criterion => ({ id, label: id, ok: !fails.includes(id), detail: id === 'intervalo' ? 'de -0,10 a +1,10 p.p.' : '' })), ...over,
+} as StrategyTest);
+
+test('deu lucro? só o resultado, sem comparar com nada', () => {
+  const paper = (totalReturnPct: number, over: Partial<StrategyTest> = {}) => profitAnswer(answered({ mode: 'symbol', symbol: 'PETR4', n: 8, totalReturnPct, ...over }));
+  assert.deepEqual(paper(-2.7), { head: 'Não', text: 'R$ 10.000 viraram R$ 9.730 em 8 operações, já com o custo e reinvestindo tudo.' });
+  assert.equal(paper(12, { verdict: 'reprovada', n: 1 }).head, 'Sim', 'reprovada também pode ter dado lucro');
+  assert.match(paper(12, { openAtEnd: 1 }).text, /viraram R\$ 11\.200 .* A última ainda estava aberta/);
+  assert.match(paper(12, { market: 'binance' }).text, /^10\.000 viraram 11\.200/, 'fora da B3 a moeda é a do par');
+  assert.deepEqual(profitAnswer(answered({ meanPct: 0.53 })), { head: 'Sim', text: 'Com R$ 10.000 em cada operação, o lucro médio foi de R$ 53 por operação, já com o custo.' });
+  assert.deepEqual(profitAnswer(answered({ meanPct: -0.21 }, ['media'])), { head: 'Não', text: 'Com R$ 10.000 em cada operação, a perda média foi de R$ 21 por operação, já com o custo.' });
+  assert.equal(profitAnswer(answered({ n: 0, meanPct: null })).head, 'Sem operações');
+});
+
+test('a regra ajudou? fala do que pesou primeiro e não cita a régua nova em teste antigo', () => {
+  const r = answered, minus = { meanPct: 0, edgePct: -0.2, ciLow: -1, ciHigh: 1, notAbove: null };
+  assert.match(helpAnswer(r()).text, /^Cada operação rendeu em média 0,50 p\.p\. a mais que comprar todas as ações líquidas .* passou em todos os critérios/);
+  assert.equal(helpAnswer(r()).head, 'Sim');
+  assert.match(helpAnswer(r({ n: 40, verdict: 'inconclusiva' })).text, /^Foram só 40 operações, e é preciso ter 100/);
+  assert.match(helpAnswer(r({ n: 1, verdict: 'inconclusiva' })).text, /^Foi só 1 operação,/);
+  assert.deepEqual(helpAnswer(r({ n: 0, verdict: 'inconclusiva' })), { head: 'Não dá para saber', text: 'Sem operações, não há o que comparar.' });
+  const worse = helpAnswer(r({ ruler: minus }, ['regua', 'intervalo']));
+  assert.equal(worse.head, 'Não', 'deu lucro, mas o mesmo tempo comprado sem a regra rendeu mais');
+  assert.match(worse.text, /0,20 p\.p\. a menos que comprar todas .* Falhou em 2 de 5 critérios\.$/);
+  assert.equal(helpAnswer(r({}, ['intervalo'])).head, 'Não provou');
+  assert.match(helpAnswer(r({}, ['intervalo'])).text, /ainda cabe no acaso \(o intervalo de 95% vai de -0,10 a \+1,10 p\.p\.\)\. Falhou em 1 de 5/);
+  assert.match(helpAnswer(r({}, ['media'])).text, /mesmo assim perdeu dinheiro/);
+  assert.match(helpAnswer(r({}, ['placebo'])).text, /preços embaralhados/);
+  assert.match(helpAnswer(r({}, ['metades'])).text, /uma parte do período/);
+  assert.match(helpAnswer(r({ v: undefined as never, mode: 'symbol', symbol: 'PETR4' }, ['regua', 'intervalo'])).text, /a régua antiga/);
+  for (const { text } of [helpAnswer(r()), helpAnswer(r({}, ['media', 'regua', 'intervalo', 'placebo', 'metades'])), worse]) assert.ok(!/\.\./.test(text), text);
+});
+
+test('o BOVA11 não entra na conta, nem nos testes guardados de quando ele era um critério', () => {
+  const old = answered({}, ['intervalo']);
+  old.criteria.push({ id: 'bova', label: 'bova', ok: false, detail: '' });
+  assert.equal(judged(old).length, 5);
+  assert.match(helpAnswer(old).text, /Falhou em 1 de 5 critérios/);
+  assert.ok(!/BOVA11/.test(helpAnswer(old).text + profitAnswer(old).text));
 });
 
 test('inconclusiva: diz quanto histórico faltaria, ou que ele é curto', () => {
   const at = (d: string) => Date.parse(`${d}T03:00:00Z`) / 1000;
-  const r = (over: Partial<StrategyTest>) => explainVerdict({ v: 2, mode: 'symbol', symbol: 'PETR4', n: 8, minTrades: 30, verdict: 'inconclusiva', criteria: [], ruler: {}, from: at('2021-11-22'), to: at('2026-12-29'), ...over } as unknown as StrategyTest);
-  assert.match(r({}), /^São só 8 operações, e é preciso ter 30 para julgar\. Nesse ritmo, seriam precisos uns 19 anos de histórico\./);
+  const r = (over: Partial<StrategyTest>) => helpAnswer({ v: 2, mode: 'symbol', symbol: 'PETR4', n: 8, minTrades: 30, verdict: 'inconclusiva', criteria: [], ruler: {}, from: at('2021-11-22'), to: at('2026-12-29'), ...over } as unknown as StrategyTest).text;
+  assert.match(r({}), /^Foram só 8 operações, e é preciso ter 30 para julgar\. Nesse ritmo, seriam precisos uns 19 anos de histórico\./);
   assert.match(r({ mode: 'universe', n: 19, minTrades: 100 }), /uns 22 anos/); // sem contar o primeiro ano, em que nenhum papel entra
   assert.match(r({ n: 60, from: at('2026-09-30') }), /^O histórico cobre só 3 meses, uma fase só do mercado, e é preciso ter pelo menos um ano/);
   assert.match(r({ from: null, to: null }), /para julgar\. Os números/);

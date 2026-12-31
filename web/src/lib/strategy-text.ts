@@ -1,7 +1,7 @@
 /** Uma estratégia e o resultado do teste dela em frases, para a tela e para o aviso. Funções puras. */
 import { INDICATORS } from './indicators';
 import type { Cond, MaKind, Op, Strategy } from './strategy';
-import { HISTORY, MIN_TRADES, TEST_COST_PCT, UNIVERSE, type PaperData, type StrategyTest } from './strategy-test';
+import { HISTORY, MIN_TRADES, TEST_COST_PCT, UNIVERSE, type PaperData, type StrategyTest, type Verdict } from './strategy-test';
 import type { Timeframe } from './types';
 
 const num = (x: number) => String(x).replace('.', ',');
@@ -69,7 +69,6 @@ export function describeStrategy(s: Strategy): string[] {
 export const summaryLine = (s: Strategy) => s.steps.map((st, k) => st.conds.map((c) => describeCond(c, k + 1)).join(' e ')).join(' → ');
 
 const dec = (x: number) => (Number(x.toFixed(2)) || 0).toFixed(2).replace('.', ',');
-const signed = (x: number, unit: string) => `${Number(x.toFixed(2)) > 0 ? '+' : ''}${dec(x)}${unit}`;
 
 /** "14 dias", "18 meses", "3 anos". */
 export function howLong(years: number): string {
@@ -78,28 +77,55 @@ export function howLong(years: number): string {
 }
 const YEAR_S = 365.25 * 86400;
 
-/** O veredito em uma ou duas frases: a primeira coisa que pesou, sem jargão. */
-export function explainVerdict(r: StrategyTest): string {
-  const mean = r.meanPct ?? 0, edge = r.ruler.edgePct ?? 0, failed = r.criteria.filter((c) => !c.ok), bad = (id: string) => failed.some((c) => c.id === id);
+// ---------------------------------------------------------------------------------------------------- as duas perguntas
+
+/** Os critérios que decidem o veredito. Testes de antes de 30/12/2026 guardam também o do BOVA11, que virou só informação. */
+export const judged = (r: Pick<StrategyTest, 'criteria'>) => r.criteria.filter((c) => c.id !== 'bova');
+
+export type Answer = { head: string; text: string };
+const STAKE = 10_000;
+const money = (x: number, market: string | null) => `${market === 'binance' ? '' : 'R$ '}${Math.round(x).toLocaleString('pt-BR')}`;
+
+/** O número que responde "deu lucro?": o resultado do período inteiro em um papel; nas ações da B3, a média de cada operação. */
+export const profitOf = (t: { mode: string; totalReturnPct: number | null; meanPct: number | null }) => (t.mode === 'symbol' ? t.totalReturnPct ?? t.meanPct : t.meanPct);
+
+/** Deu lucro? Só o resultado, já com o custo, sem comparar com nada. */
+export function profitAnswer(r: StrategyTest): Answer {
+  const x = profitOf(r);
+  if (!r.n || x == null) return { head: 'Sem operações', text: 'A regra não deu nenhum sinal no período.' };
+  const head = x > 0 ? 'Sim' : 'Não', open = r.mode === 'symbol' && r.openAtEnd ? ' A última ainda estava aberta e conta pelo último fechamento.' : '';
+  return { head, text: r.mode === 'symbol' && r.totalReturnPct != null
+    ? `${money(STAKE, r.market)} viraram ${money(STAKE * (1 + x / 100), r.market)} em ${plural(r.n, 'operação', 'operações')}, já com o custo e reinvestindo tudo.${open}`
+    : `Com ${money(STAKE, r.market)} em cada operação, ${x > 0 ? 'o lucro' : 'a perda'} médi${x > 0 ? 'o' : 'a'} foi de ${money(Math.abs(STAKE * x) / 100, r.market)} por operação, já com o custo.` };
+}
+
+/** A resposta curta de "a regra ajudou?". `verdict` vem dos critérios; na reprovada, a vantagem diz se ela atrapalhou ou só não provou. */
+export const helpHead = (t: { verdict: Verdict; edgePct: number | null }) =>
+  t.verdict === 'aprovada' ? 'Sim' : t.verdict === 'inconclusiva' ? 'Não dá para saber' : (t.edgePct ?? 0) > 0 ? 'Não provou' : 'Não';
+
+/** A regra ajudou, ou o papel daria o mesmo sem ela? A primeira coisa que pesou, sem jargão. */
+export function helpAnswer(r: StrategyTest): Answer {
+  const edge = r.ruler.edgePct ?? 0, all = judged(r), failed = all.filter((c) => !c.ok), bad = (id: string) => failed.some((c) => c.id === id);
   // testes da versão 1 usavam outra régua: a frase não pode citar a de agora
   const ruler = r.v == null ? 'a régua antiga' : r.mode === 'universe' ? 'comprar todas as ações líquidas nas mesmas datas' : `comprar ${r.symbol} em qualquer dia, pelo mesmo tempo`;
-  if (!r.n) return 'A regra não deu nenhum sinal no período.';
+  const head = helpHead({ verdict: r.verdict, edgePct: edge });
+  if (!r.n) return { head, text: 'Sem operações, não há o que comparar.' };
   if (r.verdict === 'inconclusiva') {
     // nas ações da B3, o primeiro ano só serve para um papel entrar na lista
     const years = r.from != null && r.to != null ? (r.to - r.from) / YEAR_S - (r.mode === 'universe' ? 1 : 0) : 0;
     const why = r.n >= r.minTrades ? `O histórico cobre só ${howLong(years)}, uma fase só do mercado, e é preciso ter pelo menos um ano para julgar.`
-      : `São só ${plural(r.n, 'operação', 'operações')}, e é preciso ter ${r.minTrades} para julgar.${years > 0 ? ` Nesse ritmo, seriam precisos uns ${howLong((years * r.minTrades) / r.n)} de histórico.` : ''}`;
-    return `${why} Os números abaixo ainda podem ser sorte ou azar.`;
+      : `${r.n === 1 ? 'Foi' : 'Foram'} só ${plural(r.n, 'operação', 'operações')}, e é preciso ter ${r.minTrades} para julgar.${years > 0 ? ` Nesse ritmo, seriam precisos uns ${howLong((years * r.minTrades) / r.n)} de histórico.` : ''}`;
+    return { head, text: `${why} Os números ainda podem ser sorte ou azar.` };
   }
-  if (r.verdict === 'aprovada') return `Passou em todos os critérios: cada operação rendeu em média ${signed(edge, ' p.p.')} a mais que ${ruler}. É o passado, que não garante o que vem: confirme com robôs antes de pôr dinheiro.`;
-  const why = bad('media') ? `Perdeu dinheiro: ${signed(mean, '%')} por operação em média, já com o custo.${edge < 0 ? ` Foi pior que ${ruler}.` : ''}`
-    : edge <= 0 ? `Ganhou ${signed(mean, '%')} por operação em média, mas ${ruler} teria rendido mais.`
-      : bad('regua') ? `Ganhou ${signed(mean, '%')} por operação em média, só ${dec(edge)} p.p. a mais que ${ruler}: o mínimo para compensar é 0,30.`
-        : bad('intervalo') ? `Rendeu ${dec(edge)} p.p. por operação a mais que ${ruler}, mas isso ainda cabe no acaso (o intervalo de 95% vai ${failed.find((c) => c.id === 'intervalo')!.detail}).`
-          : bad('placebo') ? 'Preços embaralhados, sem nada a explorar, dão resultado parecido.'
-            : bad('metades') ? 'O ganho veio de uma parte do período e não se repete no resto.'
-              : 'Rendeu menos que deixar o dinheiro no BOVA11 nas mesmas datas.';
-  return `${why} Falhou em ${failed.length} de ${r.criteria.length} critérios.`;
+  if (r.verdict === 'aprovada') return { head, text: `Cada operação rendeu em média ${dec(edge)} p.p. a mais que ${ruler}, e passou em todos os critérios. É o passado, que não garante o que vem.` };
+  const more = `Cada operação rendeu em média ${dec(edge)} p.p. a mais que ${ruler}`;
+  const why = edge <= 0 ? `Cada operação rendeu em média ${dec(-edge)} p.p. a menos que ${ruler}.`
+    : bad('regua') ? `${more}: é pouco, o mínimo para compensar é 0,30.`
+      : bad('media') ? `${more}, mas mesmo assim perdeu dinheiro.`
+        : bad('intervalo') ? `${more}, mas isso ainda cabe no acaso (o intervalo de 95% vai ${failed.find((c) => c.id === 'intervalo')!.detail}).`
+          : bad('placebo') ? `${more}, mas preços embaralhados, sem nada a explorar, dão resultado parecido.`
+            : `${more}, mas o ganho veio de uma parte do período e não se repete no resto.`;
+  return { head, text: `${why} Falhou em ${failed.length} de ${all.length} critérios.` };
 }
 
 // ---------------------------------------------------------------------------------------------------- em que dados

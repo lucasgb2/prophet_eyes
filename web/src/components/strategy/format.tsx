@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { templateOf } from '@/lib/strategy-catalog';
+import { helpHead } from '@/lib/strategy-text';
 import type { Verdict } from '@/lib/strategy-test';
 
 type N = number | null | undefined;
@@ -20,6 +21,11 @@ export const Val = ({ n, d = 2, unit = '%' }: { n: N; d?: number; unit?: '%' | '
 
 export const VERDICT: Record<Verdict, [icon: string, label: string]> = { aprovada: ['✅', 'Aprovada'], reprovada: ['❌', 'Reprovada'], inconclusiva: ['⚠️', 'Inconclusiva'] };
 export const VerdictBadge = ({ v }: { v: Verdict | null }) => (v ? <span className={`verdict ${v}`}>{VERDICT[v][0]} {VERDICT[v][1]}</span> : <span className="verdict">Sem teste</span>);
+/** A resposta a "a regra ajudou?", com o ícone e a cor do veredito. */
+export const HelpBadge = ({ t }: { t: { verdict: Verdict; edgePct: number | null } }) => <span className={`verdict ${t.verdict}`}>{VERDICT[t.verdict][0]} {helpHead(t)}</span>;
+/** Liga a comparação com o BOVA11, que não entra em nenhuma das respostas. */
+export const BovaSwitch = ({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) => (
+  <label className="muted" title="Só para comparar: o BOVA11 não muda nenhuma das respostas"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> Comparar com o BOVA11</label>);
 
 export type Group = 'classica' | 'autoral' | 'minha';
 export const GROUPS: Record<Group, { one: string; many: string; hint: string }> = {

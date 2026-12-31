@@ -1,6 +1,6 @@
 /**
- * Teste de uma estratégia no histórico: as operações, a régua (o mesmo tempo comprado, sem a estratégia), o BOVA11 nas
- * mesmas datas, o placebo (preços embaralhados) e o veredito. Funções puras; os critérios estão fixados em
+ * Teste de uma estratégia no histórico: as operações, a régua (o mesmo tempo comprado, sem a estratégia), o placebo (preços
+ * embaralhados) e o veredito. O BOVA11 nas mesmas datas é só informação. Funções puras; os critérios estão fixados em
  * estudo/estrategia/criterios.md e mudar um número aqui exige registrar a mudança lá.
  */
 import { DEFAULT_OPTS, simulate, type BacktestOpts, type Trade } from './backtest';
@@ -23,8 +23,8 @@ export const UNIVERSE = { minCandles: 252, top: 50, maxGapDays: 15 };
  * a cada 252 candles) costuma juntar 30 operações.
  */
 export const HISTORY = { minCandles: 60, minDays: 365, fewCandles: 600 };
-/** Parte dos testes que passou em todos os critérios em preços sorteados, onde não há nada a explorar (calibração em estudo/estrategia/catalogo.md). */
-export const LUCK = 0.007;
+/** Parte dos testes que passou em todos os critérios em preços sorteados, onde não há nada a explorar: 52 de 6.000 (estudo/estrategia/criterios.md, item 17). */
+export const LUCK = 0.0087;
 const MAX_TRADES_SHOWN = 200, MAX_POINTS = 300;
 
 export type Paper = { symbol: string; candles: Candle[]; /** Candle em que o sinal pode valer (liquidez do dia). */ eligible: boolean[] };
@@ -44,7 +44,7 @@ export type StrategyTest = {
   totalReturnPct: number | null; buyHoldPct: number | null; maxDrawdownPct: number | null; exposurePct: number | null;
   /** `meanPct`: o que a régua rendeu nas mesmas condições. `notAbove`: parte das reamostragens em que a vantagem some. */
   ruler: { meanPct: number | null; edgePct: number | null; ciLow: number | null; ciHigh: number | null; notAbove: number | null };
-  /** `trades`: operações com BOVA11 nas mesmas datas; `holdPct`: BOVA11 comprado e segurado no período; `from`: o primeiro candle dele. */
+  /** Só informa, não entra no veredito. `trades`: operações com BOVA11 nas mesmas datas; `holdPct`: BOVA11 comprado e segurado no período; `from`: o primeiro candle dele. */
   bova: { trades: number; edgePct: number | null; holdPct: number | null; from?: number | null } | null;
   placebo: { runs: number; meanPct: number | null; beats: number | null };
   halves: { firstEdgePct: number | null; secondEdgePct: number | null; withoutBestYearEdgePct: number | null; bestYear: number | null };
@@ -311,8 +311,6 @@ function* steps(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe', o: Op
       ok: firstEdge != null && secondEdge != null && firstEdge > 0 && secondEdge > 0 && withoutBest != null && withoutBest > 0,
       detail: `1ª metade ${fmt(firstEdge)}, 2ª ${fmt(secondEdge)}, sem ${bestYear ?? '—'}: ${fmt(withoutBest)} p.p.` },
   ];
-  if (bova) criteria.push({ id: 'bova', label: 'Vantagem média sobre o BOVA11 nas mesmas datas maior que zero', ok: bovaEdge != null && bovaEdge > 0,
-    detail: bovaRecs.length ? `${fmt(bovaEdge)} p.p. por operação (${bovaRecs.length.toLocaleString('pt-BR')} operações com BOVA11)` : 'sem candles do BOVA11 nessas datas' });
   const verdict: Verdict = n < minTrades || (mode === 'symbol' && isShort(from, to)) ? 'inconclusiva' : criteria.every((c) => c.ok) ? 'aprovada' : 'reprovada';
 
   // curva do resultado: patrimônio (um papel) ou soma das operações (universo)

@@ -79,7 +79,7 @@ Para ser **Aprovada**, precisa passar em TODOS:
 3. Intervalo de 95% da vantagem sobre a régua todo acima de zero.
 4. Placebo: a média real maior que a de pelo menos **95%** dos sorteios.
 5. Vantagem sobre a régua positiva nas **duas metades** das operações (por data de entrada) e **tirando o melhor ano**.
-6. No diário: vantagem média sobre o BOVA11 nas mesmas datas maior que zero.
+6. ~~No diário: vantagem média sobre o BOVA11 nas mesmas datas maior que zero.~~ Desde 30/12/2026 só informa: Mudanças, item 17.
 
 Qualquer outro resultado com amostra suficiente é **Reprovada**. Aprovada no modo papel **não** vale para outros papéis;
 aprovada no modo universo vale para "ações líquidas da B3 no diário", no período testado, e ainda assim passou por um
@@ -189,6 +189,16 @@ não cabiam na versão 1, e a régua dela tinha um defeito já conhecido. O que 
     ou mais. Conferido com o yfinance em 70 papéis: a regra antiga não acertava nenhum, e a nova acerta 66. Vale para o gráfico e
     para o teste em um papel. **O teste nas ações da B3 não muda:** ali um papel parado já era separado em dois (item 7), e o
     universo inteiro saiu idêntico com as duas regras.
+17. **O BOVA11 sai da aprovação** (mesma data, a pedido do usuário, **depois** de ver os resultados): nem sempre ele quer se comparar
+    com o índice, e a pergunta dele é outra, "deu lucro neste papel?". A tela passa a responder duas perguntas separadas: se deu
+    lucro (só o resultado, já com o custo) e se a regra ajudou (os cinco primeiros critérios, contra o mesmo tempo comprado sem ela).
+    O sexto critério vira uma comparação opcional, desligada até a pessoa pedir.
+    - **Mudar um critério depois de ver resultados é o que este arquivo evita**, então foi conferido o efeito: dos 27 testes guardados,
+      **nenhum** muda de veredito. Todos os reprovados falham em pelo menos um dos outros cinco. Nenhum teste foi refeito.
+    - **Sorte medida de novo** (`calibrar.ts`, 600 universos sorteados, 6.000 testes, dados de nov/2021 a dez/2026): 52 aprovações com
+      cinco critérios (**0,87% por teste**) e 50 com seis (0,83%). A tela usa 0,87%; os 0,7% de antes vinham de 2.100 testes.
+    - **Sem o BOVA11 o teste roda igual.** Só a estratégia que olha a variação dele no dia continua precisando dele.
+    - Os textos de antes ("0 de 6 critérios") ficam como foram escritos.
 
 A regra do usuário (reprovada na versão 1) roda uma vez na versão 2 e os dois resultados ficam no registro.
 

@@ -2,23 +2,25 @@
 import { useMemo, useState } from 'react';
 import BaseNote from './BaseNote';
 import BasePicker from './BasePicker';
-import { fewNote, testOn, testScore, usePaperData, type Base, type Data, type Queue } from './api';
-import { cap, count, groupOf, GROUPS, num, pct, pp, share, Val, VerdictBadge, type Group } from './format';
+import { fewNote, testOn, testScore, useBova, usePaperData, type Base, type Data, type Queue } from './api';
+import { BovaSwitch, cap, count, groupOf, GROUPS, HelpBadge, num, pct, pp, share, Val, type Group } from './format';
 import { unfit } from '@/lib/strategy';
 import { templateOf } from '@/lib/strategy-catalog';
 import { LUCK, MIN_TRADES } from '@/lib/strategy-test';
-import { summaryLine, usedLess } from '@/lib/strategy-text';
+import { profitOf, summaryLine, usedLess } from '@/lib/strategy-text';
 import type { StrategyRow, TestSummary } from '@/lib/strategy-store';
 
 type Row = { s: StrategyRow; t: TestSummary | null; group: Group; no: string | null };
-type Key = 'name' | 'verdict' | 'n' | 'winRate' | 'meanPct' | 'edgePct' | 'bovaEdgePct' | 'profitFactor' | 'avgBars' | 'use';
-const COLS: { key: Key; label: string; hint: string }[] = [
-  { key: 'verdict', label: 'Teste', hint: 'Aprovada só se passar em todos os critérios, que foram fixados antes de qualquer teste' },
+type Key = 'name' | 'profit' | 'buyHoldPct' | 'verdict' | 'n' | 'winRate' | 'edgePct' | 'bovaEdgePct' | 'profitFactor' | 'avgBars' | 'use';
+/** `only`: a coluna só aparece no teste em um papel, ou com a comparação com o BOVA11 ligada. */
+const COLS: { key: Key; label: string; hint: string; only?: 'symbol' | 'bova' }[] = [
+  { key: 'profit', label: 'Deu lucro?', hint: 'Só o resultado, já com 0,2% de custo por operação: a média de cada operação nas ações da B3, o total do período em um papel' },
+  { key: 'buyHoldPct', label: 'Só segurar', hint: 'Quanto daria comprar o papel no começo do período e não mexer mais', only: 'symbol' },
+  { key: 'verdict', label: 'A regra ajudou?', hint: '“Sim” só se passar em todos os critérios, fixados antes de qualquer teste (nos robôs e avisos ela aparece como aprovada)' },
+  { key: 'edgePct', label: 'Vantagem', hint: 'Quanto cada operação rendeu a mais que o mesmo tempo comprado sem a estratégia' },
+  { key: 'bovaEdgePct', label: 'Contra o BOVA11', hint: 'Quanto cada operação rendeu a mais que o BOVA11 nas mesmas datas. Só informa', only: 'bova' },
   { key: 'n', label: 'Operações', hint: 'Operações no período do teste. Poucas operações não provam nada' },
   { key: 'winRate', label: 'Acerto', hint: 'Operações com ganho. Sozinho engana: dá para acertar muito e perder dinheiro' },
-  { key: 'meanPct', label: 'Média por operação', hint: 'Resultado médio de cada operação, já com 0,2% de custo' },
-  { key: 'edgePct', label: 'Vantagem', hint: 'Quanto cada operação rendeu a mais que o mesmo tempo comprado sem a estratégia' },
-  { key: 'bovaEdgePct', label: 'Contra o BOVA11', hint: 'Quanto cada operação rendeu a mais que o BOVA11 nas mesmas datas' },
   { key: 'profitFactor', label: 'Fator de lucro', hint: 'Soma dos ganhos dividida pela soma das perdas. Acima de 1, ganha dinheiro' },
   { key: 'avgBars', label: 'Duração', hint: 'Quanto tempo cada operação ficou aberta, em média' },
   { key: 'use', label: 'Em uso', hint: 'Robôs rodando e avisos ligados' },
@@ -29,6 +31,7 @@ function sortValue(r: Row, k: Key): number | string | null {
   if (k === 'name') return r.s.name.toLowerCase();
   if (k === 'use') return r.s.robots.running + r.s.alerts.filter((a) => a.active).length;
   if (k === 'verdict') return testScore(r.t);
+  if (k === 'profit') return r.t?.n ? profitOf(r.t) : null;
   return r.t?.[k] ?? null;
 }
 
@@ -57,6 +60,8 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
   const [group, setGroup] = useState<Group | 'todas'>('todas');
   const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'verdict', down: true });
   const market = base.mode === 'universe' ? 'b3' : base.market, tf = base.mode === 'universe' ? '1d' : base.timeframe;
+  const [bova, setBova] = useBova(), hasBova = market === 'b3' && tf === '1d';
+  const cols = COLS.filter((c) => !c.only || (c.only === 'bova' ? hasBova && bova : base.mode === 'symbol')), span = cols.length - 1; // todas menos "Em uso"
   const rows = useMemo(() => data.strategies.map((s): Row => ({ s, t: testOn(s, base), group: groupOf(s), no: unfit(s.def, market, tf) })), [data, base, market, tf]);
   const shown = rows.filter((r) => group === 'todas' || r.group === group).sort((a, b) => {
     const x = sortValue(a, sort.key), y = sortValue(b, sort.key);
@@ -72,7 +77,8 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
   const lim = Math.max(0.5, Math.ceil(Math.min(reach.at(-1) ?? 0, 2 * (reach[reach.length >> 1] ?? 0)) * 2) / 2);
 
   // a contagem é do que está na tabela, com o filtro de grupo
-  const tally = (v: TestSummary['verdict'] | null, one: string, many = `${one}s`) => { const n = shown.filter((r) => (r.t?.verdict ?? null) === v).length; return <><b>{n}</b> {n === 1 ? one : many}</>; };
+  const tested = shown.flatMap((r) => r.t ?? []), of = (n: number) => <b>{n} de {tested.length}</b>;
+  const won = tested.filter((t) => (profitOf(t) ?? 0) > 0).length, helped = tested.filter((t) => t.verdict === 'aprovada').length, unsure = tested.filter((t) => t.verdict === 'inconclusiva').length;
   const running = shown.reduce((a, r) => a + r.s.robots.running, 0), alerts = shown.reduce((a, r) => a + r.s.alerts.filter((x) => x.active).length, 0);
   const by = (key: Key) => setSort((o) => ({ key, down: o.key === key ? !o.down : key !== 'name' }));
   const head = (key: Key, label: string, hint?: string) => (
@@ -88,17 +94,18 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
               {g === 'todas' ? 'Todas' : GROUPS[g].many} ({g === 'todas' ? rows.length : rows.filter((r) => r.group === g).length})</button>))}
         </span>
         <span className="muted">Comparar em</span><BasePicker base={base} onChange={onBase} />
+        {hasBova && <BovaSwitch on={bova} onChange={setBova} />}
         <span className="grow" />
         {queue ? <><span role="status">Testando {queue.done + 1} de {queue.ids.length}…</span><button onClick={onStop}>Parar</button></>
           : pending.length > 0 && <button onClick={() => onTest(pending)}>Testar {pending.length === 1 ? 'a que falta' : `as ${pending.length} que faltam`}</button>}
         <button className="on" disabled={data.strategies.length >= data.max} title={data.strategies.length >= data.max ? `Limite de ${data.max} estratégias` : undefined} onClick={onNew}>+ Nova estratégia</button>
       </div>
 
-      <BaseNote base={base} data={paper} span={data.span} tests={shown.flatMap((r) => r.t ?? [])} strategies={data.strategies} onBase={onBase} redo={{ count: redo.length, busy: !!queue, run: () => onTest(redo) }} />
+      <BaseNote base={base} data={paper} span={data.span} tests={tested} strategies={data.strategies} onBase={onBase} redo={{ count: redo.length, busy: !!queue, run: () => onTest(redo) }} />
 
       <div className="st-table">
         <table>
-          <thead><tr>{head('name', 'Estratégia')}{COLS.map((c) => head(c.key, c.label, c.hint))}</tr></thead>
+          <thead><tr>{head('name', 'Estratégia')}{cols.map((c) => head(c.key, c.label, c.hint))}</tr></thead>
           <tbody>{shown.map(({ s, t, group: g, no }) => {
             const on = s.alerts.filter((a) => a.active).length, turn = queue ? queue.ids.indexOf(s.id) - queue.done : -1; // 0: é a vez dela
             const few = t || no ? null : fewNote(s, base, paper);
@@ -107,16 +114,17 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
                 <td className="c-name"><button className="link" onClick={(e) => { e.stopPropagation(); onOpen(s.id); }}>{s.name}</button>
                   <span className="jtag" title={GROUPS[g].hint}>{templateOf(s.template)?.family ?? GROUPS[g].one}</span>
                   <small title={cap(summaryLine(s.def))}>{cap(summaryLine(s.def))}</small></td>
-                {turn >= 0 ? <td colSpan={8} className="muted">{turn ? 'Na fila' : 'Testando…'}</td>
-                  : !t ? <td colSpan={8} className="muted">{no ?? (empty ? 'Sem dados deste papel para testar.' : <>Ainda não testada aqui. <button disabled={!!queue} onClick={(e) => { e.stopPropagation(); onTest([s.id]); }}>Testar</button>
+                {turn >= 0 ? <td colSpan={span} className="muted">{turn ? 'Na fila' : 'Testando…'}</td>
+                  : !t ? <td colSpan={span} className="muted">{no ?? (empty ? 'Sem dados deste papel para testar.' : <>Ainda não testada aqui. <button disabled={!!queue} onClick={(e) => { e.stopPropagation(); onTest([s.id]); }}>Testar</button>
                     {few && <span className="st-few"> {few}</span>}</>)}</td> : (
                     <>
-                      <td className="c-verdict" title={t.verdict !== 'inconclusiva' ? undefined : t.n < min ? `Poucas operações: o mínimo para julgar é ${min}` : 'Menos de um ano de histórico: não dá para julgar'}><VerdictBadge v={t.verdict} /></td>
+                      <td className="c-profit" title={base.mode === 'symbol' ? `Total do período. Em média, ${pct(t.meanPct)} por operação` : 'Média de cada operação, já com o custo'}>{t.n ? <><b>{(profitOf(t) ?? 0) > 0 ? 'Sim' : 'Não'}</b> <Val n={profitOf(t)} d={base.mode === 'symbol' ? 1 : 2} /></> : '—'}</td>
+                      {base.mode === 'symbol' && <td className="c-buyHoldPct">{pct(t.buyHoldPct, 1)}</td>}
+                      <td className="c-verdict" title={t.verdict !== 'inconclusiva' ? undefined : t.n < min ? `Poucas operações: o mínimo para julgar é ${min}` : 'Menos de um ano de histórico: não dá para julgar'}><HelpBadge t={t} /></td>
+                      <td className="c-edgePct"><span><Val n={t.edgePct} unit=" p.p." /><Interval t={t} lim={lim} /></span></td>
+                      {hasBova && bova && <td className="c-bovaEdgePct">{t.bovaEdgePct == null ? '—' : <Val n={t.bovaEdgePct} unit=" p.p." />}</td>}
                       <td className="c-n">{t.n.toLocaleString('pt-BR')}{t.n < min && <span className="st-few"> de {min}</span>}</td>
                       <td className="c-winRate">{share(t.winRate)}</td>
-                      <td className="c-meanPct"><Val n={t.meanPct} /></td>
-                      <td className="c-edgePct"><span><Val n={t.edgePct} unit=" p.p." /><Interval t={t} lim={lim} /></span></td>
-                      <td className="c-bovaEdgePct">{t.bovaEdgePct == null ? '—' : <Val n={t.bovaEdgePct} unit=" p.p." />}</td>
                       <td className="c-profitFactor">{num(t.profitFactor)}</td>
                       <td className="c-avgBars">{t.avgBars == null ? '—' : tf === '1d' ? count(Math.round(t.avgBars), 'pregão', 'pregões') : count(Math.round(t.avgBars), 'candle', 'candles')}</td>
                     </>)}
@@ -125,13 +133,14 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
                   : <button title="Ligar robôs de teste ou avisos com esta estratégia" onClick={(e) => { e.stopPropagation(); onOpen(s.id, 'use'); }}>Usar</button>}</td>
               </tr>);
           })}
-          {!shown.length && <tr><td colSpan={10} className="muted">Nenhuma estratégia aqui. Use “Nova estratégia” para criar a sua.</td></tr>}
+          {!shown.length && <tr><td colSpan={cols.length + 1} className="muted">Nenhuma estratégia aqui. Use “Nova estratégia” para criar a sua.</td></tr>}
           </tbody>
         </table>
       </div>
 
       <div className="st-notes muted">
-        <p>{tally('aprovada', 'aprovada')}, {tally('reprovada', 'reprovada')}, {tally('inconclusiva', 'inconclusiva')} e {tally(null, 'sem teste aqui', 'sem teste aqui')}.{running + alerts > 0 && ` ${count(running, 'robô rodando', 'robôs rodando')} e ${count(alerts, 'aviso ligado', 'avisos ligados')}.`}</p>
+        <p>{tested.length > 0 && <>{of(won)} {won === 1 ? 'deu' : 'deram'} lucro, já com o custo. {helped ? <>A regra ajudou em {of(helped)}</> : 'Em nenhuma ficou provado que a regra ajudou'}{unsure > 0 && <>, e em <b>{unsure}</b> não dá para saber</>}.</>}{shown.length > tested.length && ` ${count(shown.length - tested.length, 'ainda sem teste aqui', 'ainda sem teste aqui')}.`}{running + alerts > 0 && ` ${count(running, 'robô rodando', 'robôs rodando')} e ${count(alerts, 'aviso ligado', 'avisos ligados')}.`}</p>
+        <p><b>Dar lucro não quer dizer que a regra ajudou:</b> o papel pode ter subido do mesmo jeito sem ela. É o que a segunda pergunta confere.</p>
         <p><b>Vantagem</b> é quanto cada operação rendeu a mais que {base.mode === 'universe' ? 'comprar todas as ações líquidas nas mesmas datas' : 'comprar o mesmo papel em qualquer dia, pelo mesmo tempo'}. O ponto é a média e o traço, o intervalo de 95% (a escala vai de {pct(-lim, 1).replace('%', '')} a {pct(lim, 1).replace('%', '')} p.p.). <b>Em cinza, o traço passa pelo zero</b>: não dá para separar do acaso.</p>
         <p>Quanto mais regras você testa, maior a chance de uma passar por sorte: em preços sorteados, passaram {num(LUCK * 100, 1)}% dos testes.{data.variations > 0 && ` Você já testou ${count(data.variations, 'regra diferente', 'regras diferentes')}, o que dá uns ${share(1 - (1 - LUCK) ** data.variations)} de chance de pelo menos uma aprovação falsa.`}</p>
       </div>
