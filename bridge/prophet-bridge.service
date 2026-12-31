@@ -1,0 +1,18 @@
+# Serviço de usuário do systemd: liga a ponte do Profit junto com o seu login.
+#   mkdir -p ~/.config/systemd/user && cp bridge/prophet-bridge.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now prophet-bridge
+# Ver o que ela diz:  journalctl --user -u prophet-bridge -f      Parar:  systemctl --user stop prophet-bridge
+[Unit]
+Description=Ponte Prophet: cotações do Profit (RTD)
+# Só depois da tela: a ponte divide o Wine com o Profit. Se ela o ligar antes de haver DISPLAY, o Profit não abre
+# ("no driver could be loaded").
+After=network-online.target graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/workspace/prophet_eyes/bridge/run.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

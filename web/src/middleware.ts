@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 
-// Login obrigatório: tudo exceto /login e as rotas de auth exige sessão válida.
+// Login obrigatório: tudo exceto /login, as rotas de auth e a recepção da ponte do Profit exige sessão válida.
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname.startsWith('/login') || pathname.startsWith('/api/auth')) return NextResponse.next();
+  if (pathname === '/api/ingest/quotes') return NextResponse.next(); // ponte do Profit: a rota confere o token (BRIDGE_TOKEN)
   const token = req.cookies.get('prophet_session')?.value;
   try {
     if (!token) throw new Error();

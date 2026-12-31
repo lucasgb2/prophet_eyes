@@ -1,0 +1,6 @@
+{
+  "url": "http://127.0.0.1:3010/api/ingest/quotes",
+  "token": "cole-aqui-o-BRIDGE_TOKEN-do-.env",
+  "symbols": [],
+  "auto": true
+}
