@@ -108,6 +108,9 @@ async function run() {
         open DOUBLE PRECISION NOT NULL, high DOUBLE PRECISION NOT NULL, low DOUBLE PRECISION NOT NULL, close DOUBLE PRECISION NOT NULL,
         qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION,
         PRIMARY KEY (symbol, ts));
+      -- Papéis que a ponte acompanha: a lista de RTD do próprio Profit. refused: o Profit respondeu "Ativo Inválido".
+      CREATE TABLE IF NOT EXISTS bridge_symbols (
+        symbol TEXT PRIMARY KEY, refused BOOLEAN NOT NULL DEFAULT false, since TIMESTAMPTZ NOT NULL DEFAULT now());
       -- Candles de 5 minutos das ações mais negociadas, guardados para sempre (lib/intraday-store.ts). Preços nominais do yfinance,
       -- conferidos com o arquivo da B3. REAL basta para preço em centavos e ocupa a metade.
       CREATE TABLE IF NOT EXISTS intraday_5m (

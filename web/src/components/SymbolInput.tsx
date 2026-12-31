@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MARKETS, validSymbol, type MarketId } from '@/lib/markets';
 
-type Asset = { symbol: string; name: string };
+/** profit: está na lista de RTD do Profit (ok), ou está mas ele recusou (refused). */
+type Asset = { symbol: string; name: string; profit?: 'ok' | 'refused' | null };
 
 export default function SymbolInput({ symbol, market = 'b3', env = 'production', onSelect }: { symbol: string; market?: MarketId; env?: string; onSelect: (s: string) => void }) {
   const [text, setText] = useState(symbol);
@@ -49,7 +50,8 @@ export default function SymbolInput({ symbol, market = 'b3', env = 'production',
         <ul className="combo-list">
           {items.map((a, i) => (
             <li key={a.symbol} className={i === hi ? 'hi' : ''} onMouseDown={(e) => { e.preventDefault(); pick(a.symbol); }}>
-              <b>{a.symbol}</b><span className="muted"> {a.name}</span>
+              <span className="combo-name"><b>{a.symbol}</b><span className="muted"> {a.name}</span></span>
+              {a.profit && <span className={`srctag ${a.profit === 'ok' ? 'profit' : 'refused'}`} title={a.profit === 'ok' ? 'Está na lista de RTD do Profit: cotação em tempo real' : 'Está na lista de RTD do Profit, mas ele ainda não carregou este papel: abra-o no Profit'}>Profit</span>}
             </li>))}
         </ul>
       )}

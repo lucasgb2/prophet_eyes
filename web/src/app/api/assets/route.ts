@@ -8,9 +8,9 @@ import { envOf, searchSymbols } from '@/lib/binance';
 import { marketOf } from '@/lib/markets';
 
 const query = async (q: string) => (await pool.query(
-  `SELECT symbol, name FROM assets
-    WHERE $1 = '' OR symbol ILIKE $2 OR name ILIKE $3
-    ORDER BY (symbol ILIKE $2) DESC, (symbol LIKE '^%') DESC, financial DESC NULLS LAST, symbol LIMIT 12`, // índices antes dos ETFs que só citam o nome; depois, os mais negociados
+  `SELECT a.symbol, a.name, CASE WHEN b.symbol IS NULL THEN NULL WHEN b.refused THEN 'refused' ELSE 'ok' END AS profit FROM assets a LEFT JOIN bridge_symbols b USING (symbol)
+    WHERE $1 = '' OR a.symbol ILIKE $2 OR a.name ILIKE $3
+    ORDER BY ($1 = '' AND b.symbol IS NOT NULL) DESC, (a.symbol ILIKE $2) DESC, (a.symbol LIKE '^%') DESC, a.financial DESC NULLS LAST, a.symbol LIMIT 12`, // sem busca, primeiro os que sincronizam com o Profit; índices antes dos ETFs que só citam o nome; depois, os mais negociados
   [q, `${q}%`, `%${q}%`])).rows;
 
 // Autocomplete: busca no banco; se houver poucos resultados, consulta a brapi e guarda o que aprender.

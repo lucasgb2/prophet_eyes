@@ -14,6 +14,7 @@ import { TOOLS } from './tools/registry';
 import IndicatorHelpModal from './IndicatorHelpModal';
 import RankingHelpModal from './RankingHelpModal';
 import { useSignalNotifier } from './useSignalNotifier';
+import { useProfitSync } from './useProfitSync';
 import { useStopNotifier } from './useStopNotifier';
 import { hitOf } from '@/lib/portfolio';
 import { useNewsNotifier } from './useNewsNotifier';
@@ -84,6 +85,7 @@ export default function Dashboard() {
   const notifier = useSignalNotifier(profile, dataEnv, envReady);
   useNewsNotifier();
   const stops = useStopNotifier();
+  const profitSync = useProfitSync();
   const hits = (stops.positions ?? []).filter((p) => hitOf(p));
   const tools = TOOLS.filter((t) => !t.markets || (profile && t.markets.includes(profile.market)));
   const tool = tools.find((t) => t.id === toolId);
@@ -313,11 +315,11 @@ export default function Dashboard() {
           <div className={`tab${view === 'strategies' ? ' on' : ''}`}>
             <button className="tabname" aria-pressed={view === 'strategies'} onClick={() => openStrategies()}>🧭 Estratégias</button>
           </div>
-          {profiles.map((p) => (
+          {profiles.map((p) => { const sync = p.market === 'b3' ? profitSync(p.symbol) : null; return (
             <div key={p.id} className={`tab${view === 'chart' && p.id === activeId ? ' on' : ''}`}>
-              <button className="tabname" aria-pressed={view === 'chart' && p.id === activeId} onClick={() => { setActiveId(p.id); setView('chart'); }}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} /></button>
+              <button className="tabname" aria-pressed={view === 'chart' && p.id === activeId} onClick={() => { setActiveId(p.id); setView('chart'); }} title={sync?.text}>{p.symbol}<AssetLogo market={p.market} symbol={p.symbol} />{sync && <i className={`dot ${sync.level}`} role="img" aria-label={sync.text} />}</button>
               <button className="tabx" aria-label={`Fechar aba ${p.symbol}`} title="Fechar aba" onClick={() => closeTab(p)}>×</button>
-            </div>))}
+            </div>); })}
           <button className="tabadd" aria-label="Nova aba" title="Nova aba" onClick={async () => { const p = await (await j('/api/profiles', 'POST', { market: profile?.market ?? 'b3' })).json(); setProfiles([...profiles, p]); setActiveId(p.id); setView('chart'); }}>+</button>
         </div>
         {robots && (

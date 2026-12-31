@@ -76,6 +76,56 @@ export function isFresh(receivedS: number, tradeS: number | null, nowS: number, 
   return !open || (tradeS != null && nowS - tradeS <= MAX_TRADE_AGE_S);
 }
 
+// ------------------------------------------------------------------ papéis em sincronia com o Profit
+
+/** Relatório da ponte: os papéis que ela acompanha (lista de RTD do Profit + bridge.json) e os que o Profit recusou. */
+export type SyncReport = { profit: boolean; listed: string[]; refused: string[] | null };
+
+/** Valida o relatório que vem junto das cotações. Ausente (ponte antiga) ou malformado: null, e nada muda. */
+export function parseSync(body: unknown): SyncReport | null {
+  const s = (body as { sync?: Record<string, unknown> } | null)?.sync;
+  if (!s || typeof s !== 'object' || typeof s.profit !== 'boolean') return null;
+  const symbols = (x: unknown) => (Array.isArray(x) && x.length <= MAX_SNAPS && x.every((v) => typeof v === 'string' && /^[A-Z0-9]{4,8}$/.test(v)) ? [...new Set(x as string[])] : null);
+  const listed = symbols(s.listed);
+  if (!listed) return null;
+  const refused = s.refused === undefined ? null : symbols(s.refused);
+  return { profit: s.profit, listed, refused: refused && refused.filter((x) => listed.includes(x)) };
+}
+
+/** on: enviando; waiting: a ponte está viva e o Profit, fechado ou na tela de login; off: a ponte não dá sinal. */
+export type BridgeState = 'on' | 'waiting' | 'off';
+/** Com o Profit aberto a ponte dá sinal a cada 5 s; com ele fechado, a cada 15 s. */
+export const ON_S = 30;
+export const WAITING_S = 60;
+
+export function bridgeState(sentS: number | null, waitedS: number | null, nowS: number): BridgeState {
+  if (waitedS != null && nowS - waitedS <= WAITING_S && (sentS == null || waitedS > sentS)) return 'waiting';
+  return sentS != null && nowS - sentS <= ON_S ? 'on' : 'off';
+}
+
+export type SyncInfo = { bridge: BridgeState; listed: boolean; refused: boolean };
+export type SymbolSync = { level: 'ok' | 'warn' | 'idle'; text: string };
+
+const REFUSED = 'o Profit respondeu "Ativo Inválido": ele ainda não carregou este papel. Abra o papel no Profit (gráfico ou grade) que a ponte pede de novo a cada minuto';
+
+/** Como está a sincronia de um papel, para o destaque nas abas e na busca. Fora da lista do Profit: null (sem destaque). */
+export function symbolSync(s: SyncInfo): SymbolSync | null {
+  if (!s.listed) return null;
+  if (s.bridge === 'off') return { level: 'idle', text: 'Na lista de RTD do Profit, mas a ponte está parada' };
+  if (s.bridge === 'waiting') return { level: 'idle', text: 'Na lista de RTD do Profit: sincroniza quando você entrar nele' };
+  return s.refused ? { level: 'warn', text: `Na lista de RTD do Profit, mas ${REFUSED}` } : { level: 'ok', text: 'Em sincronia com o Profit' };
+}
+
+/** Por que não há cotação do Profit (`ago`: há quanto tempo chegou a última, se já chegou alguma). */
+function missingReason(s: SyncInfo, ago: string | null): string {
+  const last = ago ? ` (última cotação há ${ago})` : '';
+  if (!s.listed) return `este papel não está na lista de RTD do Profit${last}: inclua lá e ele sincroniza sozinho`;
+  if (s.bridge === 'waiting') return `o Profit está fechado ou sem login${last}: a cotação volta sozinha quando você entrar nele`;
+  if (s.bridge === 'off') return `a ponte do Profit está parada${last}`;
+  if (s.refused) return REFUSED;
+  return ago ? `a ponte parou de enviar${last}` : 'a ponte já pediu este papel ao Profit e espera a primeira cotação';
+}
+
 export type ProfitJudge = { ok: true; note: string | null } | { ok: false; reason: string };
 
 /**
@@ -83,10 +133,10 @@ export type ProfitJudge = { ok: true; note: string | null } | { ok: false; reaso
  * `lenient` (modo "Só Profit"): com o pregão aberto e sem negócio recente ainda devolve o último preço,
  * mas avisa em `note`; sem isso (modo automático) o preço é recusado e vale a próxima fonte.
  */
-export function judgeProfit(row: { receivedS: number; tradeS: number | null } | undefined, nowS: number, open: boolean, lenient = false): ProfitJudge {
-  if (!row) return { ok: false, reason: 'a ponte nunca enviou este papel (ele está na lista de symbols do bridge.json?)' };
+export function judgeProfit(row: { receivedS: number; tradeS: number | null } | undefined, nowS: number, open: boolean, lenient: boolean, sync: SyncInfo): ProfitJudge {
+  if (!row) return { ok: false, reason: missingReason(sync, null) };
   if (nowS < row.receivedS - 5) return { ok: false, reason: 'o relógio do Prophet e o da ponte não batem' };
-  if (nowS - row.receivedS > FRESH_S) return { ok: false, reason: `a ponte parou de enviar (última cotação há ${agoLabel(nowS - row.receivedS)}; Profit fechado ou ponte parada)` };
+  if (nowS - row.receivedS > FRESH_S) return { ok: false, reason: missingReason(sync, agoLabel(nowS - row.receivedS)) };
   if (open && (row.tradeS == null || nowS - row.tradeS > MAX_TRADE_AGE_S)) {
     const since = row.tradeS == null ? 'sem hora do último negócio' : `sem negócio há ${agoLabel(nowS - row.tradeS)}`;
     return lenient ? { ok: true, note: `pregão aberto, ${since}` } : { ok: false, reason: `pregão aberto, ${since} (o Profit pode ter perdido a conexão)` };

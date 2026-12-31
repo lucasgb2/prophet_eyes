@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregateMinutes, isFresh, judgeProfit, minuteOf, parseSnaps, quoteTime, toMinutes, MAX_SNAPS, type Minute } from './rtd';
+import { aggregateMinutes, bridgeState, isFresh, judgeProfit, minuteOf, parseSnaps, parseSync, quoteTime, symbolSync, toMinutes, MAX_SNAPS, type Minute, type SyncInfo } from './rtd';
 
 const at = (s: string) => Date.parse(`${s}-03:00`) / 1000; // horário de Brasília
 const good = { symbol: 'petr4', last: 42.16, open: 41.77, high: 42.38, low: 41.76, prevClose: 41.63, qty: 1000, fin: 42000, trades: 10, hor: '17:32:58' };
@@ -82,30 +82,32 @@ test('candles de 1 minuto: dia novo recomeça do zero e acumulado que cai vale 0
   assert.deepEqual(toMinutes(rows).map((m) => m.volume), [900, 50, 0, 30]);
 });
 
+const synced: SyncInfo = { bridge: 'on', listed: true, refused: false };
+
 test('judgeProfit: cotação nova vale; sem linha, velha ou do futuro não', () => {
   const now = at('2026-12-30T10:30:00');
-  assert.deepEqual(judgeProfit({ receivedS: now - 3, tradeS: now - 10 }, now, true), { ok: true, note: null });
-  const none = judgeProfit(undefined, now, true);
+  assert.deepEqual(judgeProfit({ receivedS: now - 3, tradeS: now - 10 }, now, true, false, synced), { ok: true, note: null });
+  const none = judgeProfit(undefined, now, true, false, synced);
   assert.equal(none.ok, false);
-  assert.match((none as { reason: string }).reason, /nunca enviou/);
-  const old = judgeProfit({ receivedS: now - 120, tradeS: now - 130 }, now, true);
+  assert.match((none as { reason: string }).reason, /espera a primeira cotação/);
+  const old = judgeProfit({ receivedS: now - 120, tradeS: now - 130 }, now, true, false, synced);
   assert.equal(old.ok, false);
   assert.match((old as { reason: string }).reason, /parou de enviar.*2 min/);
-  assert.equal(judgeProfit({ receivedS: now + 60, tradeS: now }, now, true).ok, false);
+  assert.equal(judgeProfit({ receivedS: now + 60, tradeS: now }, now, true, false, synced).ok, false);
 });
 
 test('judgeProfit: pregão aberto sem negócio recente: recusa no automático, avisa no "Só Profit"', () => {
   const now = at('2026-12-30T10:30:00');
   const row = { receivedS: now - 2, tradeS: now - 600 };
-  const strict = judgeProfit(row, now, true);
+  const strict = judgeProfit(row, now, true, false, synced);
   assert.equal(strict.ok, false);
   assert.match((strict as { reason: string }).reason, /sem negócio há 10 min/);
-  const lenient = judgeProfit(row, now, true, true);
+  const lenient = judgeProfit(row, now, true, true, synced);
   assert.equal(lenient.ok, true);
   assert.match((lenient as { note: string }).note, /sem negócio há 10 min/);
-  assert.equal(judgeProfit({ receivedS: now - 2, tradeS: null }, now, true, true).ok, true);
+  assert.equal(judgeProfit({ receivedS: now - 2, tradeS: null }, now, true, true, synced).ok, true);
   // pregão fechado: o último negócio pode ser velho
-  assert.deepEqual(judgeProfit(row, now, false), { ok: true, note: null });
+  assert.deepEqual(judgeProfit(row, now, false, false, synced), { ok: true, note: null });
 });
 
 test('judgeProfit concorda com isFresh no modo estrito', () => {
@@ -113,7 +115,54 @@ test('judgeProfit concorda com isFresh no modo estrito', () => {
   for (const received of [now - 1, now - 29, now - 31, now - 500, now + 3, now + 30])
     for (const trade of [null, now - 5, now - 299, now - 301])
       for (const open of [true, false])
-        assert.equal(judgeProfit({ receivedS: received, tradeS: trade }, now, open).ok, isFresh(received, trade, now, open), `${received - now}/${trade == null ? 'null' : trade - now}/${open}`);
+        assert.equal(judgeProfit({ receivedS: received, tradeS: trade }, now, open, false, synced).ok, isFresh(received, trade, now, open), `${received - now}/${trade == null ? 'null' : trade - now}/${open}`);
+});
+
+test('judgeProfit: sem cotação, diz o motivo certo e o que fazer', () => {
+  const now = at('2026-12-30T10:30:00');
+  const why = (sync: SyncInfo, row?: { receivedS: number; tradeS: number | null }) => {
+    const v = judgeProfit(row, now, true, false, sync);
+    assert.equal(v.ok, false);
+    const { reason } = v as { reason: string };
+    assert.ok(reason.length <= 180, 'cabe na barra de status (errText corta em 180)');
+    return reason;
+  };
+  const old = { receivedS: now - 7200, tradeS: null };
+  assert.match(why({ ...synced, listed: false }), /não está na lista de RTD do Profit: inclua/);
+  assert.match(why({ ...synced, listed: false }, old), /não está na lista de RTD do Profit \(última cotação há 2 h\)/);
+  assert.match(why({ ...synced, bridge: 'waiting' }), /Profit está fechado ou sem login: a cotação volta sozinha/);
+  assert.match(why({ ...synced, bridge: 'waiting' }, old), /Profit está fechado ou sem login \(última cotação há 2 h\)/);
+  assert.match(why({ ...synced, bridge: 'off' }), /ponte do Profit está parada/);
+  assert.match(why({ ...synced, refused: true }), /Ativo Inválido.*Abra o papel no Profit/);
+  assert.match(why({ ...synced, refused: true, bridge: 'waiting' }), /Profit está fechado/); // fechado, a recusa de antes não diz nada
+  // cotação nova vale mesmo que o relatório da ponte ainda não tenha o papel
+  assert.equal(judgeProfit({ receivedS: now - 3, tradeS: now - 10 }, now, true, false, { ...synced, listed: false }).ok, true);
+});
+
+test('bridgeState: vale o sinal mais recente', () => {
+  assert.equal(bridgeState(null, null, 1000), 'off');
+  assert.equal(bridgeState(995, null, 1000), 'on');
+  assert.equal(bridgeState(960, null, 1000), 'off');
+  assert.equal(bridgeState(980, 995, 1000), 'waiting'); // acabou de fechar o Profit
+  assert.equal(bridgeState(995, 980, 1000), 'on');      // acabou de abrir
+  assert.equal(bridgeState(100, 900, 1000), 'off');
+});
+
+test('symbolSync: destaque só para quem está na lista do Profit', () => {
+  assert.equal(symbolSync({ ...synced, listed: false }), null);
+  assert.deepEqual(symbolSync(synced), { level: 'ok', text: 'Em sincronia com o Profit' });
+  assert.equal(symbolSync({ ...synced, refused: true })!.level, 'warn');
+  assert.equal(symbolSync({ ...synced, refused: true, bridge: 'waiting' })!.level, 'idle');
+  assert.equal(symbolSync({ ...synced, bridge: 'off' })!.level, 'idle');
+});
+
+test('parseSync: aceita o relatório da ponte e ignora o que está errado', () => {
+  assert.deepEqual(parseSync({ quotes: [], sync: { profit: true, listed: ['PETR4', 'BBAS3', 'PETR4'], refused: ['BBAS3', 'ITUB4'] } }),
+    { profit: true, listed: ['PETR4', 'BBAS3'], refused: ['BBAS3'] });
+  assert.deepEqual(parseSync({ sync: { profit: false, listed: ['PETR4'] } }), { profit: false, listed: ['PETR4'], refused: null });
+  assert.deepEqual(parseSync({ sync: { profit: true, listed: [], refused: [] } }), { profit: true, listed: [], refused: [] });
+  for (const bad of [null, {}, { sync: 1 }, { sync: { listed: ['PETR4'] } }, { sync: { profit: true } }, { sync: { profit: true, listed: ["PETR4'; DROP"] } },
+    { sync: { profit: true, listed: Array(MAX_SNAPS + 1).fill('PETR4') } }]) assert.equal(parseSync(bad), null, JSON.stringify(bad));
 });
 
 const min = (hhmm: string, o: number, h: number, l: number, c: number, volume: number, day = '2026-12-30'): Minute =>

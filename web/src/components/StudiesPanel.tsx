@@ -106,7 +106,7 @@ function ProfitData() {
   return (
     <section>
       <h4>Dados do Profit: o que foi gravado e a conferência diária</h4>
-      <p className="muted">A ponte grava candles de 1 minuto dos papéis da lista dela. Depois do fechamento (18:50) o Prophet compara o dia gravado com o que o próprio Profit informa do dia e com o yfinance e a brapi.
+      <p className="muted">A ponte grava candles de 1 minuto dos papéis da lista de RTD do Profit. Depois do fechamento (18:50) o Prophet compara o dia gravado com o que o próprio Profit informa do dia e com o yfinance e a brapi.
         Dia com resultado “ruim” fica fora dos estudos acima e é avisado no Telegram (atenção e sem dados não avisam). Limites e motivos em <code>estudo/conferencia-dados.md</code>.</p>
       {error && <p className="warn" role="alert">{error}</p>}
       {!info && !error && <p className="muted">Carregando…</p>}

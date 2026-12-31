@@ -208,6 +208,13 @@ export async function profitStudyCandles(symbol: string, tf: Timeframe): Promise
 }
 
 /**
+ * O papel entrou na lista do Profit depois da abertura, ou saiu dela: a gravação daquele dia é parcial de propósito, e
+ * avisar seria alarme falso (o dia continua "ruim" e fora dos estudos). Sem nada em bridge_symbols (ponte antiga), avisa.
+ */
+const PARTIAL = `EXISTS (SELECT 1 FROM bridge_symbols) AND NOT EXISTS (
+  SELECT 1 FROM bridge_symbols b WHERE b.symbol = d.symbol AND b.since < (d.day + time '10:05') AT TIME ZONE 'America/Sao_Paulo')`;
+
+/**
  * Avisa no Telegram, só de quem tem Telegram configurado, os dias (dos últimos 7) com conferência "ruim". Um aviso por
  * usuário por rodada, com todos os dias/papéis novos; `signal_sent` impede repetir (e é liberado se o envio falhar).
  * Lança erro se algum envio falhar, para a tarefa aparecer com problema e tentar de novo.
@@ -215,8 +222,8 @@ export async function profitStudyCandles(symbol: string, tf: Timeframe): Promise
 export async function sendDataAlerts(send: (chatId: string, text: string) => Promise<boolean>, nowS = Date.now() / 1000) {
   await ensureSchema();
   const { rows } = await pool.query(
-    `SELECT to_char(day,'YYYY-MM-DD') AS day, symbol, kind, detail FROM data_check
-      WHERE verdict='ruim' AND day >= $1::date ORDER BY day, symbol, kind`, [brDayOf(nowS - 7 * 86400)]);
+    `SELECT to_char(d.day,'YYYY-MM-DD') AS day, d.symbol, d.kind, d.detail FROM data_check d
+      WHERE d.verdict='ruim' AND d.day >= $1::date AND NOT (${PARTIAL}) ORDER BY d.day, d.symbol, d.kind`, [brDayOf(nowS - 7 * 86400)]);
   if (!rows.length) return;
   const groups = new Map<string, BadGroup>();
   for (const r of rows) {

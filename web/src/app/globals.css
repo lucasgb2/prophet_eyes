@@ -52,7 +52,7 @@ button.follow { align-self:flex-start; font-size:12px; padding:3px 10px; margin-
 .sug { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
 .combo { position:relative; }
 .combo-list { position:absolute; z-index:20; top:100%; left:0; min-width:300px; margin:2px 0 0; padding:4px; list-style:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; max-height:320px; overflow:auto; }
-.combo-list li { padding:6px 8px; border-radius:4px; cursor:pointer; } .combo-list li.hi, .combo-list li:hover { background:#222a34; }
+.combo-list li { display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:4px; cursor:pointer; } .combo-name { flex:1; min-width:0; } .combo-list li.hi, .combo-list li:hover { background:#222a34; }
 @media (max-width: 900px) { .workspace { flex-direction:column; } .chartcol { flex:2; } .toolpanel { width:280px; } }
 .chips { display:flex; flex-wrap:wrap; gap:4px; } .chips button { padding:3px 8px; font-size:12px; }
 .toolbody th { color:var(--mut); font-weight:normal; font-size:12px; } .toolbody td, .toolbody th { padding:3px 6px; }
@@ -152,7 +152,8 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .sb-src { display:inline-flex; align-items:center; gap:5px; } .sb-src.unused { opacity:.45; }
 .sb-panel { position:absolute; right:12px; bottom:calc(100% + 4px); z-index:20; width:min(560px, calc(100vw - 80px)); max-height:70vh; overflow:auto; padding:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 24px #0008; }
 .sb-panel p { margin:6px 0; } .sb-panel td { vertical-align:top; } .sb-panel tr.unused { opacity:.55; } .sb-bad { color:#f85149; }
-.srctag { margin-left:6px; font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:8px; padding:1px 6px; font-weight:400; } .srctag.profit { color:#26a69a; border-color:#26a69a; }
+.srctag { margin-left:6px; font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:8px; padding:1px 6px; font-weight:400; } .srctag.profit { color:#26a69a; border-color:#26a69a; } .srctag.refused { color:#d29922; border-color:#d29922; }
+.tab .dot { box-shadow:0 0 0 1.5px var(--panel); }
 .latetag.err { color:#f85149; border-color:#f85149; }
 
 /* Aba Estratégias. Cores das curvas validadas para daltonismo sobre --panel; o cinza é o contexto (a régua) */

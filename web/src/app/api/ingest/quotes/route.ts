@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { parseSnaps } from '@/lib/rtd';
-import { saveSnaps } from '@/lib/rtd-store';
+import { parseSnaps, parseSync } from '@/lib/rtd';
+import { saveSnaps, saveSync } from '@/lib/rtd-store';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +20,18 @@ export async function POST(req: Request) {
 
   const text = await req.text();
   if (text.length > MAX_BODY) return NextResponse.json({ error: 'corpo grande demais' }, { status: 413 });
-  let parsed;
-  try { parsed = parseSnaps(JSON.parse(text)); }
+  let parsed, sync;
+  try {
+    const body = JSON.parse(text);
+    sync = parseSync(body);
+    // Profit fechado: vem só o relatório (a ponte está viva e o que ela vai acompanhar); não conta como cotação recebida
+    parsed = sync && !sync.profit ? null : parseSnaps(body);
+  }
   catch (e: any) { return NextResponse.json({ error: e?.message ?? 'corpo inválido' }, { status: 400 }); }
 
   try {
+    if (sync) await saveSync(sync);
+    if (!parsed) return NextResponse.json({ ok: true, waiting: true });
     const { minutes } = await saveSnaps(parsed.snaps, Date.now() / 1000);
     return NextResponse.json({ ok: true, saved: parsed.snaps.length, rejected: parsed.rejected, minutes });
   } catch (e: any) {

@@ -117,10 +117,15 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(c["symbols"], ["PETR4", "VALE3"])
 
     def test_recusa_o_que_esta_errado(self):
-        for kw in ({"token": "cole-aqui"}, {"token": "curto"}, {"symbols": []}, {"symbols": ["PETR4; x"]},
+        for kw in ({"token": "cole-aqui"}, {"token": "curto"}, {"symbols": [], "auto": False}, {"symbols": ["PETR4; x"]}, {"auto": "sim"},
                    {"url": "http://exemplo.com/api"}):
             with self.assertRaises(ValueError, msg=kw):
                 p.load_config(self.cfg(**kw))
+
+    def test_auto_ligado_por_padrao_e_dispensa_symbols(self):
+        self.assertTrue(p.load_config(self.cfg())["auto"])
+        self.assertEqual(p.load_config(self.cfg(symbols=[]))["symbols"], [])
+        self.assertFalse(p.load_config(self.cfg(auto=False))["auto"])
 
     def test_sem_repetidos_e_com_limite(self):
         self.assertEqual(p.load_config(self.cfg(symbols=["PETR4", "petr4", "VALE3", "PETR4"]))["symbols"], ["PETR4", "VALE3"])
@@ -128,6 +133,151 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(len(p.load_config(self.cfg(symbols=ok))["symbols"]), p.MAX_SYMBOLS)
         with self.assertRaises(ValueError):
             p.load_config(self.cfg(symbols=ok + ["BBBB1"]))
+
+
+class ProfitListTest(unittest.TestCase):
+    def test_so_papeis_da_b3(self):
+        # os nomes que o Profit guarda no registro; futuros e lixo ficam de fora
+        names = ["VALE3_B_0", "BBAS3_B_0", "INDFUT_F_0", "DOLPT_E_0", "BOVA11_B_0", "", "PETR4", "PETR4_B_0 ", None, "BBAS3_B_0"]
+        self.assertEqual(p.parse_listed(names), ["BBAS3", "BOVA11", "VALE3"])
+
+    def test_junta_com_o_bridge_json_sem_repetir_e_com_limite(self):
+        cfg = {"symbols": ["PETR4", "VALE3"], "auto": True}
+        self.assertEqual(p.wanted_symbols(cfg, ["BBAS3", "PETR4"]), (["PETR4", "VALE3", "BBAS3"], []))
+        self.assertEqual(p.wanted_symbols({**cfg, "auto": False}, ["BBAS3"]), (["PETR4", "VALE3"], []))
+        many = [f"AAAA{i}" for i in range(p.MAX_SYMBOLS)]
+        fit, left = p.wanted_symbols(cfg, many)
+        self.assertEqual((len(fit), fit[:2], left), (p.MAX_SYMBOLS, ["PETR4", "VALE3"], many[-2:]))
+
+    def test_mudanca_vale_depois_de_duas_leituras_iguais(self):
+        reads = [["PETR4"], [], ["BBAS3", "PETR4"], ["BBAS3", "PETR4"], None, ["BBAS3", "PETR4"]]
+        lst = p.ProfitList(lambda: reads.pop(0), every=3)
+        t = lst.last_check
+        self.assertFalse(lst.poll(now=t + 1))  # cedo demais: nem lê
+        self.assertEqual(len(reads), 5)
+        self.assertFalse(lst.poll(now=t + 4))  # vazia: o Profit apagou a lista para regravar
+        self.assertFalse(lst.poll(now=t + 8))
+        self.assertEqual(lst.symbols, ["PETR4"])
+        self.assertTrue(lst.poll(now=t + 12))
+        self.assertEqual(lst.symbols, ["BBAS3", "PETR4"])
+        self.assertFalse(lst.poll(now=t + 16))  # não deu para ler: fica a última conhecida
+        self.assertEqual(lst.symbols, ["BBAS3", "PETR4"])
+        self.assertFalse(lst.poll(now=t + 20))
+
+    def test_sem_a_chave_no_registro_comeca_vazia(self):
+        self.assertEqual(p.ProfitList(lambda: None).symbols, [])
+
+    def test_relatorio(self):
+        self.assertEqual(p.sync_report({"PETR4": {}, "BBAS3": {}}, {"BBAS3"}), {"profit": True, "listed": ["PETR4", "BBAS3"], "refused": ["BBAS3"]})
+        self.assertEqual(p.sync_report(["PETR4"], profit=False), {"profit": False, "listed": ["PETR4"]})
+
+
+class FakeRtd(p.Rtd):
+    """Rtd sem COM: `known` são os nomes que o Profit reconhece."""
+
+    def __init__(self, known):
+        self.known, self.topics, self.names, self.next_tid, self.open = known, {}, {}, 1, {}
+
+    def _connect(self, tid, symbol, field):
+        assert tid not in self.open, "tópico pedido duas vezes sem desligar"
+        self.open[tid] = (self.names[symbol], field)
+        return 10.0 if self.names[symbol] in self.known else "Ativo Inv\ufffdlido"
+
+    def _disconnect(self, tid):
+        self.open.pop(tid, None)
+
+
+class OutsideTest(unittest.TestCase):
+    REG = """WINE REGISTRY Version 2
+
+[Software\\\\Nelogica\\\\ToroTrader\\\\1.0\\\\Cotation] 1798713725
+"ITUB4_B_0"=""
+
+[Software\\\\Nelogica\\\\ToroTrader\\\\1.0\\\\DDE] 1798713725
+#time=1dd991393fe6b58
+"BBAS3_B_0"=""
+"INDFUT_F_0"=""
+"PETR4_B_0"=""
+
+[Software\\\\Nelogica\\\\ToroTrader\\\\1.0\\\\DDEIndicators] 1798713725
+"VALE3_B_0"=""
+"""
+
+    def test_le_a_lista_do_arquivo_do_wine(self):
+        self.assertEqual(p.parse_reg_list(self.REG), ["BBAS3", "PETR4"])
+        self.assertIsNone(p.parse_reg_list("WINE REGISTRY Version 2\n"))
+        self.assertEqual(p.parse_reg_list(self.REG.split("#time")[0]), [])  # a lista existe, vazia
+
+    def test_espera_avisa_o_prophet_e_volta_quando_o_profit_abre(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        os.makedirs(os.path.join(d, "drive_c", "pyrtd"))
+        with open(os.path.join(d, "user.reg"), "w", encoding="latin-1") as f:
+            f.write(self.REG)
+        with open(os.path.join(d, "drive_c", "pyrtd", "bridge.json"), "w", encoding="utf-8") as f:
+            json.dump({"url": "http://127.0.0.1:1/x", "token": "a" * 32, "symbols": ["VALE3"]}, f)
+        sent, opened = [], iter([False, False, True])
+        from unittest import mock
+        with mock.patch.multiple(p, post=lambda *a: (sent.append(a[2:]), (True, ""))[1], LOGIN_POLL_S=0, profit_running_outside=lambda: next(opened)):
+            p.wait_outside(d)
+        self.assertEqual(sent, [(None, {"profit": False, "listed": ["VALE3", "BBAS3", "PETR4"]})])
+
+
+class LoginGateTest(unittest.TestCase):
+    def test_so_libera_depois_do_login(self):
+        g = p.LoginGate(settle=20)
+        self.assertFalse(g.ready(False, False, 0))    # fechado
+        self.assertFalse(g.ready(True, False, 2))     # abriu; a tela de login ainda não apareceu
+        self.assertFalse(g.ready(True, True, 8))      # tela de login
+        self.assertFalse(g.ready(True, True, 128))    # dois minutos nela
+        self.assertFalse(g.ready(True, False, 130))   # entrou: espera assentar
+        self.assertFalse(g.ready(True, False, 149))
+        self.assertTrue(g.ready(True, False, 150))
+        self.assertTrue(g.ready(True, False, 500))    # erro no meio do dia não faz esperar de novo
+        self.assertFalse(g.ready(False, False, 510))  # fechou: recomeça
+        self.assertFalse(g.ready(True, False, 520))
+
+    def test_falha_ao_conectar_encerra_a_sessao(self):
+        src = open(p.__file__, encoding="utf-8").read()
+        init = src[src.index("class Rtd:"):src.index("    def _connect(self")]
+        self.assertIn("self.close()", init)
+
+
+class NameTest(unittest.TestCase):
+    def names(self, rtd):
+        return {n for n, _ in rtd.open.values()}
+
+    def test_codigo_curto_quando_o_profit_conhece(self):
+        r = FakeRtd({"PETR4", "PETR4_B_0"})
+        self.assertEqual({v for _, _, v in r.add("PETR4")}, {10.0})
+        self.assertEqual((self.names(r), len(r.open)), ({"PETR4"}, len(p.FIELDS)))
+
+    def test_recusado_tenta_o_nome_completo(self):
+        r = FakeRtd({"BBAS3_B_0"})
+        out = r.add("BBAS3")
+        self.assertEqual({(s, v) for s, _, v in out}, {("BBAS3", 10.0)})  # para o resto da ponte continua sendo BBAS3
+        self.assertEqual((self.names(r), len(r.open)), ({"BBAS3_B_0"}, len(p.FIELDS)))
+        r.remove("BBAS3")
+        self.assertEqual((r.open, r.topics, r.names), ({}, {}, {}))
+
+    def test_recusado_dos_dois_jeitos_e_depois_aceito(self):
+        r = FakeRtd(set())
+        b = p.Book(["BBAS3"])
+        for s, f, v in r.add("BBAS3"):
+            b.set(s, f, v)
+        self.assertEqual((b.invalid, self.names(r), len(r.open)), ({"BBAS3"}, {"BBAS3"}, len(p.FIELDS)))
+        r.known.add("BBAS3")
+        p.retry_invalid(b, r)
+        self.assertEqual((b.invalid, b.snapshot("BBAS3")["last"], len(r.open)), (set(), 10.0, len(p.FIELDS)))
+
+    def test_lista_mudou(self):
+        r = FakeRtd({"PETR4", "BBAS3", "VALE3"})
+        b = p.Book(["PETR4", "VALE3"])
+        for s in b.data:
+            r.add(s)
+        self.assertTrue(p.apply_symbols(["PETR4", "BBAS3"], b, r))
+        self.assertEqual((sorted(b.data), self.names(r)), (["BBAS3", "PETR4"], {"PETR4", "BBAS3"}))
+        self.assertFalse(p.apply_symbols(["PETR4", "BBAS3"], b, r))
 
 
 class WatcherTest(unittest.TestCase):

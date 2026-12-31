@@ -118,6 +118,9 @@ CREATE TABLE IF NOT EXISTS rtd_minute (
   open DOUBLE PRECISION NOT NULL, high DOUBLE PRECISION NOT NULL, low DOUBLE PRECISION NOT NULL, close DOUBLE PRECISION NOT NULL,
   qty DOUBLE PRECISION, fin DOUBLE PRECISION, trades DOUBLE PRECISION,
   PRIMARY KEY (symbol, ts));
+-- Papéis que a ponte acompanha: a lista de RTD do próprio Profit. refused: o Profit respondeu "Ativo Inválido".
+CREATE TABLE IF NOT EXISTS bridge_symbols (
+  symbol TEXT PRIMARY KEY, refused BOOLEAN NOT NULL DEFAULT false, since TIMESTAMPTZ NOT NULL DEFAULT now());
 -- Último acerto e último erro de cada fonte de dados (yfinance, brapi, Binance), para a barra de status.
 CREATE TABLE IF NOT EXISTS source_health (
   source TEXT PRIMARY KEY, ok_at TIMESTAMPTZ, err_at TIMESTAMPTZ, err_msg TEXT);

@@ -61,6 +61,16 @@ test('buildStatuses: ponte enviando, parada e nunca vista', () => {
   assert.equal(buildStatuses({ connected: false, seenAgoS: null, symbols: [] }, {}, now)[0].state, 'idle');
 });
 
+test('buildStatuses: diz quais papéis sincronizam, quais o Profit recusou e quando ele está fechado', () => {
+  const now = 1_800_000_000;
+  const listed = [{ symbol: 'BBAS3', refused: true }, { symbol: 'PETR4', refused: false }, { symbol: 'VALE3', refused: false }];
+  const on = buildStatuses({ connected: true, seenAgoS: 3, symbols: [], listed }, {}, now)[0];
+  assert.match(on.detail, /em sincronia: PETR4, VALE3 · recusados pelo Profit \(abra-os nele\): BBAS3/);
+  const closed = buildStatuses({ connected: false, waiting: true, seenAgoS: 400, symbols: [], listed }, {}, now)[0];
+  assert.match(closed.detail, /Profit fechado ou sem login: a ponte espera para sincronizar BBAS3, PETR4, VALE3/);
+  assert.deepEqual([closed.state, closed.error], ['error', 'Profit fechado ou sem login']);
+});
+
 test('buildStatuses: yfinance com erro e brapi bem, Binance só quando pedida', () => {
   const now = 1_800_000_000;
   const health = { yfinance: { okAt: now - 300, errAt: now - 20, error: 'sem resposta no prazo' }, brapi: { okAt: now - 8, errAt: null, error: null } };

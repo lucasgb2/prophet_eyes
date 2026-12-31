@@ -85,7 +85,13 @@ export type SourceStatus = {
   detail: string; okAt: number | null; errAt: number | null; error: string | null;
 };
 
-export type BridgeBrief = { connected: boolean; seenAgoS: number | null; symbols: { symbol: string; tradeAt: number | null }[] };
+export type BridgeBrief = {
+  connected: boolean; seenAgoS: number | null; symbols: { symbol: string; tradeAt: number | null }[];
+  /** A ponte está viva, à espera de o Profit abrir e o login terminar. */
+  waiting?: boolean;
+  /** A lista de RTD do Profit. */
+  listed?: { symbol: string; refused: boolean }[];
+};
 export type Health = Record<string, { okAt: number | null; errAt: number | null; error: string | null }>;
 
 const clock = (epochS: number) => new Date(epochS * 1000).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -94,14 +100,17 @@ const clock = (epochS: number) => new Date(epochS * 1000).toLocaleTimeString('pt
 export function buildStatuses(bridge: BridgeBrief, health: Health, nowS: number, withBinance = false): SourceStatus[] {
   const out: SourceStatus[] = [];
   const last = bridge.symbols.reduce<{ symbol: string; tradeAt: number } | null>((best, s) => (s.tradeAt != null && (!best || s.tradeAt > best.tradeAt) ? { symbol: s.symbol, tradeAt: s.tradeAt } : best), null);
+  const listed = bridge.listed ?? [], refused = listed.filter((s) => s.refused).map((s) => s.symbol);
+  const synced = listed.filter((s) => !s.refused).map((s) => s.symbol);
   out.push({
     id: 'profit', label: SOURCE_LABEL.profit, role: SOURCE_ROLE.profit,
     state: bridge.connected ? 'ok' : bridge.seenAgoS == null ? 'idle' : 'error',
     detail: bridge.connected
-      ? `ponte enviando · ${bridge.symbols.length} papel(is)${last ? ` · último negócio ${last.symbol} às ${clock(last.tradeAt)}` : ''}`
-      : bridge.seenAgoS == null ? 'a ponte ainda não enviou nada ao Prophet' : `ponte parada: última cotação há ${agoLabel(bridge.seenAgoS)} (Profit fechado, ou a ponte não está rodando)`,
+      ? `ponte enviando · ${listed.length ? `em sincronia: ${synced.join(', ') || 'nenhum'}` : `${bridge.symbols.length} papel(is)`}${refused.length ? ` · recusados pelo Profit (abra-os nele): ${refused.join(', ')}` : ''}${last ? ` · último negócio ${last.symbol} às ${clock(last.tradeAt)}` : ''}`
+      : bridge.waiting ? `Profit fechado ou sem login: a ponte espera${listed.length ? ` para sincronizar ${listed.map((s) => s.symbol).join(', ')}` : ''}`
+      : bridge.seenAgoS == null ? 'a ponte ainda não enviou nada ao Prophet' : `ponte parada: última cotação há ${agoLabel(bridge.seenAgoS)} (a ponte não está rodando)`,
     okAt: bridge.seenAgoS == null ? null : nowS - bridge.seenAgoS, errAt: null,
-    error: bridge.connected || bridge.seenAgoS == null ? null : `ponte parada há ${agoLabel(bridge.seenAgoS)}`,
+    error: bridge.connected || bridge.seenAgoS == null ? null : bridge.waiting ? 'Profit fechado ou sem login' : `ponte parada há ${agoLabel(bridge.seenAgoS)}`,
   });
   for (const id of (withBinance ? ['yfinance', 'brapi', 'binance'] : ['yfinance', 'brapi']) as SourceId[]) {
     const h = health[id] ?? { okAt: null, errAt: null, error: null };
