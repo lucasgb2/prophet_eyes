@@ -47,9 +47,10 @@ export function describeCond(c: Cond, step: number, selling = false): string {
 
 /** Cada saída em uma frase curta. */
 export function describeExit(s: Strategy): string[] {
-  const { stopPct, targetPct, maxBars, stop, target, when } = s.exit, out: string[] = [];
+  const { stopPct, targetPct, maxBars, stop, stopAt, target, when } = s.exit, out: string[] = [];
   if (stopPct != null) out.push(`stop loss de ${num(stopPct)}%`);
   if (stop) out.push(stop.t === 'setup' ? `stop loss na mínima ${s.steps.length > 1 ? 'da montagem (do passo 1 ao sinal)' : 'do candle do sinal'}` : stop.t === 'low' ? `stop loss na mínima ${stop.n === 1 ? 'do candle do sinal' : `dos últimos ${stop.n} candles`}` : `stop loss a ${num(stop.k)}× o ATR ${stop.n} abaixo da entrada`);
+  if (stopAt) out[0] += ' (tocou nele, vende no fechamento do candle)';
   if (targetPct != null) out.push(`stop gain de ${num(targetPct)}%`);
   if (target) out.push(target.t === 'r' ? `stop gain a ${num(target.k)}× o risco` : `venda na máxima ${before(target.n)} (o alvo anda a cada candle)`);
   for (const c of when ?? []) out.push(`venda se ${describeCond(c, 0, true)}`);
@@ -89,14 +90,17 @@ const money = (x: number, market: string | null) => `${market === 'binance' ? ''
 /** O número que responde "deu lucro?": o resultado do período inteiro em um papel; nas ações da B3, a média de cada operação. */
 export const profitOf = (t: { mode: string; totalReturnPct: number | null; meanPct: number | null }) => (t.mode === 'symbol' ? t.totalReturnPct ?? t.meanPct : t.meanPct);
 
-/** Deu lucro? Só o resultado, já com o custo, sem comparar com nada. */
+/** O CDI rende tudo o que rende; do lado das ações, falta o dividendo. */
+const NO_DIVIDENDS = ' (os dividendos das ações não entram na conta).';
+/** Deu lucro? O resultado, já com o custo, e o que o CDI daria nos mesmos dias: ganhar menos que ele é perder para o dinheiro parado. */
 export function profitAnswer(r: StrategyTest): Answer {
   const x = profitOf(r);
   if (!r.n || x == null) return { head: 'Sem operações', text: 'A regra não deu nenhum sinal no período.' };
   const head = x > 0 ? 'Sim' : 'Não', open = r.mode === 'symbol' && r.openAtEnd ? ' A última ainda estava aberta e conta pelo último fechamento.' : '';
-  return { head, text: r.mode === 'symbol' && r.totalReturnPct != null
-    ? `${money(STAKE, r.market)} viraram ${money(STAKE * (1 + x / 100), r.market)} em ${plural(r.n, 'operação', 'operações')}, já com o custo e reinvestindo tudo.${open}`
-    : `Com ${money(STAKE, r.market)} em cada operação, ${x > 0 ? 'o lucro' : 'a perda'} médi${x > 0 ? 'o' : 'a'} foi de ${money(Math.abs(STAKE * x) / 100, r.market)} por operação, já com o custo.` };
+  if (r.mode === 'symbol' && r.totalReturnPct != null) return { head, text: `${money(STAKE, r.market)} viraram ${money(STAKE * (1 + x / 100), r.market)} em ${plural(r.n, 'operação', 'operações')}, já com o custo e reinvestindo tudo.${open}${
+    r.cdi?.totalPct != null ? ` No CDI, só nos dias em que a regra esteve comprada, virariam ${money(STAKE * (1 + r.cdi.totalPct / 100), r.market)}${NO_DIVIDENDS}` : ''}` };
+  return { head, text: `Com ${money(STAKE, r.market)} em cada operação, ${x > 0 ? 'o lucro' : 'a perda'} médi${x > 0 ? 'o' : 'a'} foi de ${money(Math.abs(STAKE * x) / 100, r.market)} por operação, já com o custo.${
+    r.cdi ? ` O CDI daria ${money((STAKE * r.cdi.meanPct) / 100, r.market)} nos mesmos dias${NO_DIVIDENDS}` : ''}` };
 }
 
 /** A resposta curta de "a regra ajudou?". `verdict` vem dos critérios; na reprovada, a vantagem diz se ela atrapalhou ou só não provou. */

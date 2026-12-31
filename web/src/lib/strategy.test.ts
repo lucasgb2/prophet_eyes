@@ -55,6 +55,8 @@ test('validação: recusa o que não faz sentido', () => {
   bad(s({ t: 'bullish' }, { stopPct: 4, targetPct: 8, target: { t: 'r', k: 2 } }), /um só tipo de stop gain/);
   bad(s({ t: 'bullish' }, { target: { t: 'r', k: 2 }, maxBars: 5 }), /precisa de um stop loss/);
   bad(s({ t: 'bullish' }, { stop: { t: 'atr', n: 14, k: 0 } }), /stop loss inválido/);
+  bad(s({ t: 'bullish' }, { stopAt: 'close', maxBars: 5 }), /precisa de um stop loss/);
+  bad(s({ t: 'bullish' }, { stopPct: 4, stopAt: 'open' }), /momento do stop loss/);
   bad(s({ t: 'bullish' }, { when: [{ t: 'bullish' }] }), /não serve para vender/);
   bad(s({ t: 'bullish' }, { when: [{ t: 'break_low', n: 0 }] }), /^venda: /);
   bad(s({ t: 'bullish' }, { when: Array(4).fill({ t: 'break_low', n: 10 }) }), /no máximo 3 condições de venda/);
@@ -66,6 +68,8 @@ test('a identidade de uma estratégia antiga não muda: campos novos só aparece
   const e = { stop: { t: 'atr', n: 14, k: 3, x: 1 }, target: { t: 'high', n: 2 }, when: [], maxBars: 7 };
   const w = validateStrategy({ ...EXAMPLE_STRATEGY, exit: e });
   assert.deepEqual(w.ok && w.value.exit, { stopPct: null, targetPct: null, maxBars: 7, stop: { t: 'atr', n: 14, k: 3 }, target: { t: 'high', n: 2 } });
+  const late = validateStrategy({ ...EXAMPLE_STRATEGY, exit: { ...EXAMPLE_STRATEGY.exit, stopAt: 'close' } });
+  assert.deepEqual(late.ok && late.value.exit, { ...EXAMPLE_STRATEGY.exit, stopAt: 'close' });
 });
 
 test('toda condição nova já vem válida, com frase própria, e o texto muda quando ela muda', () => {
@@ -265,6 +269,7 @@ test('descrição em frases e aquecimento', () => {
   assert.equal(warmup(s), 50, 'conta também o que a saída precisa');
   assert.deepEqual(describeExit(s), ['stop loss a 1,5× o ATR 50 abaixo da entrada', 'stop gain a 2× o risco', 'venda se EMA 9 cruzou a EMA 21 para baixo', 'venda se sinal de venda: MACD 12/26/9', 'prazo de 30 candles']);
   assert.equal(describeExit(withExit({ stop: { t: 'setup' } }))[0], 'stop loss na mínima do candle do sinal');
+  assert.deepEqual(describeExit(withExit({ stopPct: 4, targetPct: 8, stopAt: 'close' })), ['stop loss de 4% (tocou nele, vende no fechamento do candle)', 'stop gain de 8%']);
   assert.equal(describeCond({ t: 'market_change', op: 'max', pct: -1 }, 1), 'BOVA11 com queda de 1% ou mais no dia');
   assert.equal(describeCond({ t: 'change', op: 'max', pct: 2 }, 1), 'candle com variação de no máximo 2%');
   assert.equal(describeCond({ t: 'close_pos', min: 70 }, 1), 'fechamento nos 30% de cima da faixa do candle');

@@ -109,7 +109,7 @@ function Result({ r, id, def, bova }: { r: StrategyTest; id: number; def: Strate
 
       <details className="muted">
         <summary>Como este teste é feito</summary>
-        <p>{universal ? `Diário de ${r.papers} ações da B3, cada uma só nos dias em que estava entre as 50 mais negociadas` : `${r.symbol} em ${r.timeframe}`}, de {dmy(r.from)} a {dmy(r.to)}. O sinal vale no fechamento do candle, a compra é na abertura do seguinte, com 0,2% de custo por operação (ida e volta) e uma posição por papel. Se a abertura já vier além do stop ou do alvo, não compra.</p>
+        <p>{universal ? `Diário de ${r.papers} ações da B3, cada uma só nos dias em que estava entre as 50 mais negociadas` : `${r.symbol} em ${r.timeframe}`}, de {dmy(r.from)} a {dmy(r.to)}. O sinal vale no fechamento do candle, a compra é na abertura do seguinte, com 0,2% de custo por operação (ida e volta) e uma posição por papel. Se a abertura já vier além do stop ou do alvo, não compra. {def.exit.stopAt ? 'Tocar no stop loss vende no fechamento do candle' : 'Tocar no stop loss vende'}; no stop gain, o preço tem de passar dele.</p>
         <p><b>Vantagem:</b> cada operação é comparada com {universal ? 'a média de todas as ações líquidas compradas na mesma abertura e vendidas no mesmo dia' : 'a média do mesmo papel comprado em qualquer candle e segurado pelo mesmo tempo'}. <b>Preços embaralhados:</b> a mesma regra em {r.placebo.runs} históricos com os candles fora de ordem, onde não há nada a explorar; ela rendeu {pct(r.placebo.meanPct)} por operação neles.</p>
         <p>Os critérios foram fixados antes do primeiro teste (estudo/estrategia/criterios.md). O BOVA11 não é um deles: é uma comparação à parte, para quem quiser. {universal ? 'O período já era conhecido por quem escreveu as regras: a prova mais honesta são os pregões que ainda não aconteceram.' : 'Aprovada em um papel não vale para os outros.'} Nada disso é recomendação.</p>
       </details>
@@ -162,7 +162,7 @@ export default function Performance({ s, base, span, queue, onTest }: { s: Strat
       <div className="st-bar">
         <label className="muted">Teste em{' '}
           <select value={t.id} onChange={(e) => setPicked(Number(e.target.value))}>
-            {s.tests.map((x) => <option key={x.id} value={x.id}>{baseLabel(x)}, {dmy(x.testedAt)}{x.current ? '' : x.oldRuler ? ' (régua antiga)' : ' (regras antigas)'}</option>)}</select></label>
+            {s.tests.map((x) => <option key={x.id} value={x.id}>{baseLabel(x)}, {dmy(x.testedAt)}{x.current ? '' : x.oldRuler ? ' (teste antigo)' : ' (regras antigas)'}</option>)}</select></label>
         <button disabled={!!queue} onClick={() => again && run(again)}>{queue ? 'Testando…' : 'Testar de novo'}</button>
         <button aria-expanded={open} disabled={!!queue} onClick={() => { setOpen(!open); setWhere((w) => ({ ...w, mode: t.mode === 'universe' ? 'symbol' : 'universe' })); }}>{t.mode === 'universe' ? 'Testar em um papel' : 'Testar em outro lugar'}</button>
         {r?.bova && <BovaSwitch on={bova} onChange={setBova} />}
@@ -171,7 +171,7 @@ export default function Performance({ s, base, span, queue, onTest }: { s: Strat
       {error && <p className="warn" role="alert">{error}</p>}
       {!r ? !error && <p className="muted">Carregando…</p> : (
         <>
-          {!t.current && <div className="warn" role="note">{t.oldRuler ? 'Este teste usou a régua antiga, que favorecia quem compra queda. Teste de novo para comparar com as outras.' : 'Este teste é de regras que a estratégia não usa mais:'}
+          {!t.current && <div className="warn" role="note">{t.oldRuler ? `Este teste ${r.v === 2 ? 'é de antes de uma correção: bonificações em ações apareciam como queda do preço' : 'usou a régua antiga, que favorecia quem compra queda'}. Teste de novo para comparar com as outras.` : 'Este teste é de regras que a estratégia não usa mais:'}
             {!t.oldRuler && <ul>{describeStrategy(data!.def).map((l) => <li key={l}>{l}</li>)}</ul>}</div>}
           {t.current && t.mode === 'universe' && usedLess(t, span?.from) && <div className="warn" role="note">Este teste usou o histórico desde {dmy(t.from)}. O Prophet agora tem o diário da B3 desde {dmy(span!.from)}: use “Testar de novo” para ver o período inteiro.</div>}
           <Result key={t.id} r={r} id={t.id} def={data!.def} bova={bova} />

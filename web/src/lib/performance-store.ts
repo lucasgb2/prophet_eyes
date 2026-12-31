@@ -1,4 +1,5 @@
 /** Lê as operações encerradas e as séries de comparação. */
+import { historyFrom } from './cotahist-import';
 import { pool } from './db';
 import { splitPair, type MarketId } from './markets';
 import { compare, groupBySetup, stats, type Closed, type Comparison, type Series, type Stats } from './performance';
@@ -23,13 +24,19 @@ const get = async (url: string) => {
   return r.json();
 };
 
-/** CDI diário do Banco Central (série 12). Pede sempre a mesma janela de 5 anos, sem revelar as datas das operações. */
-const loadCdi = () => cached('cdi', async () => {
-  const br = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/');
-  const now = new Date(), from = new Date(now.getTime() - 5 * 365 * 86400_000);
-  const base = process.env.CDI_URL ?? 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados';
-  const rows: { data: string; valor: string }[] = await get(`${base}?formato=json&dataInicial=${br(from)}&dataFinal=${br(now)}`);
-  return rows.map((r) => [r.data.split('/').reverse().join('-'), Number(r.valor)] as [string, number]);
+/**
+ * CDI diário do Banco Central (série 12), desde o começo do diário da B3 guardado aqui, ou de 5 anos para cá. A consulta aceita até 10 anos
+ * por vez. As datas pedidas são sempre as mesmas, sem revelar as das operações.
+ */
+export const loadCdi = () => cached('cdi', async () => {
+  const br = (t: number) => new Date(t).toISOString().slice(0, 10).split('-').reverse().join('/'), DAY = 86400_000, year = new Date().getUTCFullYear();
+  const from = Date.UTC(Math.min(historyFrom() || year, year - 5), 0, 1), base = process.env.CDI_URL ?? 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados', out: Series = [];
+  for (let to = Date.now(); to > from;) {
+    const start = Math.max(from, to - 9 * 365 * DAY), rows: { data: string; valor: string }[] = await get(`${base}?formato=json&dataInicial=${br(start)}&dataFinal=${br(to)}`);
+    out.unshift(...rows.map((r) => [r.data.split('/').reverse().join('-'), Number(r.valor)] as [string, number]));
+    to = start - DAY;
+  }
+  return out;
 });
 
 const loadIbov = () => cached('ibov', async () =>

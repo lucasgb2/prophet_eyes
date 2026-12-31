@@ -85,6 +85,13 @@ async function run() {
       -- since: ano mais antigo já carregado; liquid: papéis e período do universo do teste de estratégias (lib/scan-store.ts)
       ALTER TABLE scan_state ADD COLUMN IF NOT EXISTS since INT;
       ALTER TABLE scan_state ADD COLUMN IF NOT EXISTS liquid JSONB;
+      -- event: bonificação (B) ou cisão (C), marcada pela B3. Num banco que já tinha o diário, o worker relê todos os anos para preencher.
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='scan_daily' AND column_name='event') THEN
+          ALTER TABLE scan_daily ADD COLUMN event TEXT;
+          UPDATE scan_state SET since=NULL;
+        END IF;
+      END $$;
       -- Troca de código (EMBR3 virou EMBJ3): de qual código o papel veio e desde quando
       CREATE TABLE IF NOT EXISTS b3_codes (symbol TEXT NOT NULL, previous TEXT NOT NULL, since TIMESTAMPTZ NOT NULL, PRIMARY KEY (symbol, since));
       -- volume médio por dia, para a busca mostrar antes os mais negociados

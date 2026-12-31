@@ -4,7 +4,7 @@
  * significado de uma condição exige registrar a mudança lá. Só compra, e nunca envia ordens: este arquivo só lê candles.
  */
 import type { ExitPlan } from './backtest';
-import { atr, availableOn, ema, INDICATORS, INDICATOR_IDS, rsi, sma, type IndicatorId, type Series } from './indicators';
+import { above, atLeast, atr, availableOn, ema, INDICATORS, INDICATOR_IDS, rsi, sma, type IndicatorId, type Series } from './indicators';
 import type { Candle } from './types';
 
 export type MaKind = 'ema' | 'sma';
@@ -35,6 +35,8 @@ export type Exit = {
   stopPct: number | null; targetPct: number | null; maxBars: number | null;
   // só aparecem quando usados: assim uma estratégia antiga continua com o mesmo JSON (e a mesma identidade)
   stop?: StopRule; target?: TargetRule;
+  /** Só com stop: em vez de vender quando o preço toca nele, vende no fechamento do candle que tocou. */
+  stopAt?: 'close';
   /** Vende na abertura seguinte se qualquer uma valer no fechamento. */
   when?: Cond[];
 };
@@ -127,6 +129,11 @@ function cleanExit(e: any): Exit | string {
     else if (x.t === 'low' && isInt(x.n, 1, 400)) out.stop = { t: 'low', n: x.n };
     else if (x.t === 'atr' && isInt(x.n, 2, 100) && isNum(x.k, 0.1, 20)) out.stop = { t: 'atr', n: x.n, k: x.k };
     else return 'stop loss inválido (mínima de 1 a 400 candles, ou de 0,1 a 20 vezes um ATR de 2 a 100 candles)';
+  }
+  if (e.stopAt != null) {
+    if (e.stopAt !== 'close') return 'momento do stop loss inválido';
+    if (stopPct === null && !out.stop) return 'vender no fechamento quando o stop loss é tocado precisa de um stop loss';
+    out.stopAt = 'close';
   }
   if (e.target != null) {
     if (targetPct !== null) return 'escolha um só tipo de stop gain';
@@ -260,7 +267,7 @@ function memo(c: Candle[], market: Candle[] | null) {
 }
 type Memo = ReturnType<typeof memo>;
 
-const within = (op: Op, v: number, pct: number) => (op === 'min' ? v >= pct : v <= pct);
+const within = (op: Op, v: number, pct: number) => (op === 'min' ? atLeast(v, pct) : atLeast(pct, v));
 
 /**
  * Candles em que uma condição vale (as que dependem do passo anterior ficam para o encadeamento). `selling`: na saída,
@@ -268,37 +275,37 @@ const within = (op: Op, v: number, pct: number) => (op === 'min' ? v >= pct : v 
  */
 function condSeries(c: Candle[], cond: Cond, m: Memo, selling = false): boolean[] {
   switch (cond.t) {
-    case 'above_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && x.close > a[i]!); }
-    case 'below_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && x.close < a[i]!); }
+    case 'above_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && above(x.close, a[i]!)); }
+    case 'below_ma': { const a = m.ma(cond.ma, cond.n); return c.map((x, i) => a[i] !== null && above(a[i]!, x.close)); }
     case 'touch_ma': {
       const a = m.ma(cond.ma, cond.n), t = cond.tolPct / 100;
-      return c.map((x, i) => a[i] !== null && x.low <= a[i]! * (1 + t) && x.high >= a[i]! * (1 - t));
+      return c.map((x, i) => a[i] !== null && atLeast(a[i]! * (1 + t), x.low) && atLeast(x.high, a[i]! * (1 - t)));
     }
-    case 'ma_rising': { const a = m.ma(cond.ma, cond.n), k = cond.k; return c.map((_, i) => i >= k && a[i - k] !== null && a[i]! > a[i - k]!); }
-    case 'ma_turn_up': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && a[i]! > a[i - 1]! && a[i - 1]! <= a[i - 2]!); }
-    case 'ma_turn_down': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && a[i]! < a[i - 1]! && a[i - 1]! >= a[i - 2]!); }
+    case 'ma_rising': { const a = m.ma(cond.ma, cond.n), k = cond.k; return c.map((_, i) => i >= k && a[i - k] !== null && above(a[i]!, a[i - k]!)); }
+    case 'ma_turn_up': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && above(a[i]!, a[i - 1]!) && atLeast(a[i - 2]!, a[i - 1]!)); }
+    case 'ma_turn_down': { const a = m.ma(cond.ma, cond.n); return c.map((_, i) => i >= 2 && a[i - 2] !== null && above(a[i - 1]!, a[i]!) && atLeast(a[i - 1]!, a[i - 2]!)); }
     case 'ma_cross_up': case 'ma_cross_down': {
       const f = m.ma(cond.ma, cond.n), s = m.ma(cond.ma, cond.slow), up = cond.t === 'ma_cross_up';
-      return c.map((_, i) => i >= 1 && s[i - 1] !== null && (up ? f[i - 1]! <= s[i - 1]! && f[i]! > s[i]! : f[i - 1]! >= s[i - 1]! && f[i]! < s[i]!));
+      return c.map((_, i) => i >= 1 && s[i - 1] !== null && (up ? atLeast(s[i - 1]!, f[i - 1]!) && above(f[i]!, s[i]!) : atLeast(f[i - 1]!, s[i - 1]!) && above(s[i]!, f[i]!)));
     }
     case 'rsi_turn_up': {
       const r = m.rsi(cond.n);
       return c.map((_, i) => i >= 2 && r[i] !== null && r[i - 1] !== null && r[i - 2] !== null
-        && r[i]! > r[i - 1]! && r[i - 1]! <= r[i - 2]! && r[i - 1]! >= cond.from && r[i - 1]! <= cond.to);
+        && above(r[i]!, r[i - 1]!) && atLeast(r[i - 2]!, r[i - 1]!) && atLeast(r[i - 1]!, cond.from) && atLeast(cond.to, r[i - 1]!));
     }
-    case 'rsi_range': { const r = m.rsi(cond.n); return c.map((_, i) => r[i] !== null && r[i]! >= cond.from && r[i]! <= cond.to); }
-    case 'rsi_cross_up': { const r = m.rsi(cond.n); return c.map((_, i) => i >= 1 && r[i] !== null && r[i - 1] !== null && r[i - 1]! < cond.level && r[i]! >= cond.level); }
-    case 'volume_above': { const a = m.volAvg(cond.n); return c.map((x, i) => i >= 1 && a[i - 1] !== null && a[i - 1]! > 0 && x.volume > cond.mult * a[i - 1]!); }
-    case 'volume_dry': { const a = m.volAvg(cond.n), b = m.volAvg(cond.base); return c.map((_, i) => i >= cond.n && b[i - cond.n] !== null && b[i - cond.n]! > 0 && a[i]! < cond.mult * b[i - cond.n]!); }
+    case 'rsi_range': { const r = m.rsi(cond.n); return c.map((_, i) => r[i] !== null && atLeast(r[i]!, cond.from) && atLeast(cond.to, r[i]!)); }
+    case 'rsi_cross_up': { const r = m.rsi(cond.n); return c.map((_, i) => i >= 1 && r[i] !== null && r[i - 1] !== null && above(cond.level, r[i - 1]!) && atLeast(r[i]!, cond.level)); }
+    case 'volume_above': { const a = m.volAvg(cond.n); return c.map((x, i) => i >= 1 && a[i - 1] !== null && a[i - 1]! > 0 && above(x.volume, cond.mult * a[i - 1]!)); }
+    case 'volume_dry': { const a = m.volAvg(cond.n), b = m.volAvg(cond.base); return c.map((_, i) => i >= cond.n && b[i - cond.n] !== null && b[i - cond.n]! > 0 && above(cond.mult * b[i - cond.n]!, a[i]!)); }
     case 'bullish': return c.map((x) => x.close > x.open);
     case 'change': return c.map((x, i) => i >= 1 && within(cond.op, (x.close / c[i - 1].close - 1) * 100, cond.pct));
     case 'market_change': { const a = m.marketChange(); return c.map((_, i) => a[i] !== null && within(cond.op, a[i]!, cond.pct)); }
-    case 'close_pos': return c.map((x) => x.high > x.low && ((x.close - x.low) / (x.high - x.low)) * 100 >= cond.min);
-    case 'lower_closes': return c.map((_, i) => { if (i < cond.n) return false; for (let k = 0; k < cond.n; k++) if (!(c[i - k].close < c[i - k - 1].close)) return false; return true; });
-    case 'break_high': { const a = m.prevHigh(cond.n); return c.map((x, i) => a[i] !== null && x.close > a[i]!); }
-    case 'break_low': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && x.close < a[i]!); }
-    case 'false_break': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && x.low < a[i]! && x.close > a[i]!); }
-    case 'atr_ratio': { const f = m.atr(cond.n), s = m.atr(cond.slow); return c.map((_, i) => s[i] !== null && f[i]! <= cond.max * s[i]!); }
+    case 'close_pos': return c.map((x) => x.high > x.low && atLeast(((x.close - x.low) / (x.high - x.low)) * 100, cond.min));
+    case 'lower_closes': return c.map((_, i) => { if (i < cond.n) return false; for (let k = 0; k < cond.n; k++) if (!above(c[i - k - 1].close, c[i - k].close)) return false; return true; });
+    case 'break_high': { const a = m.prevHigh(cond.n); return c.map((x, i) => a[i] !== null && above(x.close, a[i]!)); }
+    case 'break_low': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && above(a[i]!, x.close)); }
+    case 'false_break': { const a = m.prevLow(cond.n); return c.map((x, i) => a[i] !== null && above(a[i]!, x.low) && above(x.close, a[i]!)); }
+    case 'atr_ratio': { const f = m.atr(cond.n), s = m.atr(cond.slow); return c.map((_, i) => s[i] !== null && atLeast(cond.max * s[i]!, f[i]!)); }
     case 'indicator': { const s = m.signals(cond.id); return c.map((_, i) => (selling ? s[i] < 0 : s[i] > 0)); }
     case 'break_ref_high': return new Array<boolean>(c.length).fill(true); // conferido no encadeamento
   }
@@ -339,7 +346,7 @@ function signalsOf(c: Candle[], s: Strategy, m: Memo): Signals {
       for (let i = 0; i < n; i++) {
         const ref = needsRef ? (i > 0 ? latest[i - 1] : -1) : latest[i];
         if (ref < 0 || !ok(i)) continue;
-        if (needsRef && !(c[i].close > c[ref].high)) continue;
+        if (needsRef && !above(c[i].close, c[ref].high)) continue;
         nextEnd[i] = true; nextStart[i] = start[ref]; from[i] = ref;
       }
     }
@@ -379,7 +386,7 @@ export function strategyPlan(c: Candle[], s: Strategy, market: Candle[] | null =
     return from == null || from < 0 ? undefined : lowest(from, i);
   };
   return {
-    signal, steps, maxBars,
+    signal, steps, maxBars, stopAtClose: s.exit.stopAt === 'close',
     sell: c.map((_, i) => sells.some((a) => a[i])),
     targetAt: (i) => high?.[i] ?? null,
     levels(i, entry) {

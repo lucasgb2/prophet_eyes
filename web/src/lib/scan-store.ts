@@ -15,7 +15,7 @@ import { UNIVERSE } from './strategy-test';
 const DAY = 86400;
 const GAP_DAYS = 40; // parado há mais que isso: recarrega pelo arquivo anual em vez de dia a dia
 const BATCH = 5000;
-const COLUMNS = ['symbol', 'time', 'open', 'high', 'low', 'close', 'volume', 'financial', 'dismes', 'kind'] as const;
+const COLUMNS = ['symbol', 'time', 'open', 'high', 'low', 'close', 'volume', 'financial', 'dismes', 'kind', 'event'] as const;
 const yearOf = (t: number) => new Date((t - 3 * 3600) * 1000).getUTCFullYear(); // de Brasília
 
 export type ScanResult = {
@@ -35,14 +35,14 @@ async function load(file: string, year?: number, names = true): Promise<number |
     const rows = part;
     part = [];
     await db.query(
-      `INSERT INTO fresh SELECT s,to_timestamp(t),o,h,l,c,v,f,d,k
-         FROM unnest($1::text[],$2::float8[],$3::float8[],$4::float8[],$5::float8[],$6::float8[],$7::float8[],$8::float8[],$9::int[],$10::text[]) AS x(s,t,o,h,l,c,v,f,d,k)`,
+      `INSERT INTO fresh SELECT s,to_timestamp(t),o,h,l,c,v,f,d,k,e
+         FROM unnest($1::text[],$2::float8[],$3::float8[],$4::float8[],$5::float8[],$6::float8[],$7::float8[],$8::float8[],$9::int[],$10::text[],$11::text[]) AS x(s,t,o,h,l,c,v,f,d,k,e)`,
       COLUMNS.map((k) => rows.map((r) => r[k])));
   };
   try {
     await db.query('BEGIN');
     await db.query('SET LOCAL timescaledb.max_tuples_decompressed_per_dml_transaction = 0'); // recarregar um ano já comprimido
-    await db.query('CREATE TEMP TABLE fresh(symbol TEXT, ts TIMESTAMPTZ, open FLOAT8, high FLOAT8, low FLOAT8, close FLOAT8, volume FLOAT8, financial FLOAT8, dismes INT, kind TEXT) ON COMMIT DROP');
+    await db.query('CREATE TEMP TABLE fresh(symbol TEXT, ts TIMESTAMPTZ, open FLOAT8, high FLOAT8, low FLOAT8, close FLOAT8, volume FLOAT8, financial FLOAT8, dismes INT, kind TEXT, event TEXT) ON COMMIT DROP');
     const found = await readB3Zip(file, (line) => {
       const r = parseDaily(line);
       if (!r) return;
@@ -56,7 +56,7 @@ async function load(file: string, year?: number, names = true): Promise<number |
       n = got.n;
       await db.query('DELETE FROM scan_daily WHERE ts BETWEEN to_timestamp($1) AND to_timestamp($2)', [got.first, got.last]);
       // em ordem de papel: as linhas de cada um ficam juntas no disco
-      await db.query('INSERT INTO scan_daily(symbol,ts,open,high,low,close,volume,financial,dismes,kind) SELECT DISTINCT ON (symbol,ts) * FROM fresh ORDER BY symbol, ts, kind');
+      await db.query('INSERT INTO scan_daily(symbol,ts,open,high,low,close,volume,financial,dismes,kind,event) SELECT DISTINCT ON (symbol,ts) * FROM fresh ORDER BY symbol, ts, kind');
       if (year) await db.query('UPDATE scan_state SET since=least(since,$1) WHERE id=1', [year]);
       if (names) await db.query('INSERT INTO assets(symbol,name) SELECT * FROM unnest($1::text[],$2::text[]) ON CONFLICT (symbol) DO NOTHING', [[...name.keys()], [...name.values()]]);
     }
@@ -95,22 +95,24 @@ async function catchUp(now: number) {
   }
 }
 
-/** Os anos que faltam, do mais novo ao mais antigo. Comprime no caminho: assim o banco não precisa de memória para todos de uma vez. */
-async function deepen(from: number, now: number) {
-  const since: number | null = (await pool.query('SELECT since FROM scan_state WHERE id=1')).rows[0].since;
-  for (let y = (since ?? yearOf(now) + 1) - 1; y >= from; y--) { await loadYear(y, from, now); await pack(from); }
+/** Os anos que faltam, do mais novo ao mais antigo. Comprime no caminho: assim o banco não precisa de memória para todos de uma vez. true: leu algum. */
+async function deepen(from: number, now: number): Promise<boolean> {
+  const since: number | null = (await pool.query('SELECT since FROM scan_state WHERE id=1')).rows[0].since, first = (since ?? yearOf(now) + 1) - 1;
+  for (let y = first; y >= from; y--) { await loadYear(y, from, now); await pack(from); }
+  return first >= from;
 }
 
 /**
  * Comprime os pedaços da tabela que não mudam mais (de uns 50 MB por ano para 10): os encerrados há meses que não esperam linhas do
- * próximo ano a carregar. Sem TimescaleDB, não há o que fazer.
+ * próximo ano a carregar. Num pedaço já comprimido não muda nada, a não ser que um ano relido tenha deixado linhas soltas nele. Sem
+ * TimescaleDB, não há o que fazer.
  */
 async function pack(from: number) {
   const chunks: string[] = await pool.query(
     `SELECT format('%I.%I', chunk_schema, chunk_name) AS chunk FROM timescaledb_information.chunks, scan_state
-      WHERE hypertable_name='scan_daily' AND NOT is_compressed AND range_end < now() - interval '90 days'
+      WHERE hypertable_name='scan_daily' AND range_end < now() - interval '90 days'
         AND (since <= $1 OR range_start >= make_date(since,1,1)) ORDER BY range_start`, [from]).then((r) => r.rows.map((x) => x.chunk), () => []);
-  for (const c of chunks) await pool.query('SELECT compress_chunk($1::regclass)', [c]);
+  for (const c of chunks) await pool.query('SELECT compress_chunk($1::regclass, if_not_compressed => true)', [c]);
 }
 
 // ---------------------------------------------------------------------------------------------------- o que sai dos dados
@@ -222,11 +224,11 @@ export async function updateScan(from = historyFrom(), now = Date.now() / 1000):
   await catchUp(now);
   const day = (await stored()).last!, known = (await readLiquid())?.rules === RULES;
   if (done !== day || !known) await derive(day, known ? day - 40 * DAY : 0);
-  await deepen(from, now);
+  const reread = await deepen(from, now);
   await pack(from);
   await setScanStatus(null);
-  // a base ficou mais funda: tudo o que sai dela é refeito com o histórico inteiro
-  if ((await readLiquid())?.from !== (await stored()).first) await derive(day, 0);
+  // a base ficou mais funda, ou foi relida: tudo o que sai dela é refeito com o histórico inteiro
+  if (reread || (await readLiquid())?.from !== (await stored()).first) await derive(day, 0);
   // o arquivo sai à noite; um dia inteiro depois do pregão ele já tem de estar aqui
   if (day < lastSessionEnd(now - DAY) - DAY) throw new Error('a varredura está sem o arquivo dos últimos pregões');
 }

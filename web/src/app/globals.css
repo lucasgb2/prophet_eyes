@@ -174,6 +174,7 @@ button.newshelp { width:18px; height:18px; padding:0; border-radius:50%; font-si
 .st-table th { padding:6px 8px; vertical-align:bottom; } .st-table th button { white-space:nowrap; padding:0; border:0; background:none; color:inherit; font-size:12px; text-align:inherit; } .st-table th button:hover, .st-table th[aria-sort] button { color:var(--fg); }
 .st-table td { padding:8px; } .st-table tbody tr { cursor:pointer; } .st-table tbody tr:hover td { background:#2f81f712; } .st-table tbody tr:last-child td { border-bottom:0; }
 .st-table .c-name { min-width:230px; } .st-table .c-name .link { text-align:left; font-weight:600; color:var(--fg); text-decoration:none; } .st-table .c-name .link:hover { color:#58a6ff; text-decoration:underline; }
+.st-table .c-profit small { display:block; margin-top:2px; color:var(--mut); }
 .st-table .c-name small { display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px; color:var(--mut); }
 .c-n, .c-winRate, .c-profit, .c-buyHoldPct, .c-bovaEdgePct, .c-profitFactor, .c-avgBars { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .c-edgePct > span { display:flex; gap:10px; align-items:center; justify-content:flex-end; font-variant-numeric:tabular-nums; white-space:nowrap; } th.c-edgePct { text-align:right; padding-right:60px !important; }

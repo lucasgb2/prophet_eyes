@@ -126,7 +126,7 @@ export default function TradesChart({ test, def, papers, focus }: { test: number
         <ol className="st-story">
           {op.steps.map((t, i) => <li key={i}><b className="st-step">{NUMBERS[i]}</b> <b>{day(t)}</b> {cap(def.steps[i]?.conds.map((c) => describeCond(c, i + 1)).join(' e ') ?? '')}</li>)}
           <li><b style={{ color: BUY }}>▲</b> <b>{day(op.entryTime)}</b> Comprou na abertura a {px(op.entryPrice)}{op.stop != null && `, com stop loss em ${px(op.stop)}`}{op.target != null && `${op.stop != null ? ' e' : ', com'} stop gain em ${px(op.target)}`}</li>
-          <li><b className={op.retPct >= 0 ? 'gain' : 'loss'}>▼</b> <b>{day(op.exitTime)}</b> {op.reason === 'em aberto' ? 'Ainda estava comprado no fim do teste, a' : `Vendeu ${REASON[op.reason] ?? ''} a`} {px(op.exitPrice)}: <b className={op.retPct >= 0 ? 'gain' : 'loss'}>{pct(op.retPct)}</b> em {count(op.bars, 'candle', 'candles')}</li>
+          <li><b className={op.retPct >= 0 ? 'gain' : 'loss'}>▼</b> <b>{day(op.exitTime)}</b> {op.reason === 'em aberto' ? 'Ainda estava comprado no fim do teste, a' : `Vendeu ${op.reason === 'stop' && def.exit.stopAt ? 'no fechamento, depois de tocar no stop loss,' : REASON[op.reason] ?? ''} a`} {px(op.exitPrice)}: <b className={op.retPct >= 0 ? 'gain' : 'loss'}>{pct(op.retPct)}</b> em {count(op.bars, 'candle', 'candles')}</li>
         </ol>)}
       {data && !data.ops.length && <p className="muted">Nenhuma operação neste papel.</p>}
       {data && tested != null && tested !== data.ops.length && <p className="muted">O teste teve {count(tested, 'operação', 'operações')} em {data.symbol}; com os candles guardados hoje são {data.ops.length}. Teste de novo para os dois baterem.</p>}

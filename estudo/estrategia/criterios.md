@@ -200,6 +200,34 @@ não cabiam na versão 1, e a régua dela tinha um defeito já conhecido. O que 
     - **Sem o BOVA11 o teste roda igual.** Só a estratégia que olha a variação dele no dia continua precisando dele.
     - Os textos de antes ("0 de 6 critérios") ficam como foram escritos.
 
+### 31/12/2026: teste versão 3 (escrita depois da revisão de `revisao.md` e antes de rodar as doze de novo)
+O usuário pediu para procurar erros que escondam falso positivo ou falso negativo. A revisão achou os três de baixo. **Nenhuma regra de estratégia, régua, critério ou limite muda.** As doze rodam de novo uma vez, e o resultado vale qualquer que seja.
+
+18. **Bonificação em ações e cisão pequena.** O ajuste só reconhecia saltos de 28% ou mais. Uma bonificação de 10% derruba o preço 9% sem que
+    ninguém perca dinheiro, e o app contava como queda: 207 vezes desde 2012 nas ações mais negociadas (ITUB4, BBDC4, ITSA4, CMIG4 e outras).
+    Isso disparava stop e sinal falsos. Agora vale a marca oficial do arquivo da B3, no primeiro pregão em que ela aparece:
+    - **EB, EDB, EJB, EBS** (bonificação): a proporção vem da abertura contra o fechamento anterior: até 0,79 é bonificação de 30%; até
+      0,81, 25%; até 0,86, 20%; até 0,94, 10%; até 0,98, 5%; acima disso, nada. Preço e volume mudam.
+    - **EC, EDC, ECS, ERC** (cisão): se a abertura cai 2% ou mais, o degrau inteiro sai do preço; o volume fica.
+    - Conferido com o Yahoo nos papéis que ainda existem: o erro médio no preço antigo cai de 11,9% para 1,1%.
+    - **Continua de fora:** dividendo, juros e restituição em dinheiro (decisão do usuário), e o direito de subscrição, que não tem o tamanho no
+      arquivo (20 quedas acima de 5% em 15 anos nos papéis de 10 milhões por dia ou mais).
+19. **Empates.** Multiplicar os preços pelo ajuste muda a 16ª casa, e uma máxima igual ao alvo contava ou não conforme os desdobramentos que o
+    papel teria anos depois. Dois números que diferem em menos de 1 parte em 1 bilhão passam a ser iguais, em todas as condições, no stop e
+    no alvo, no teste e no robô.
+20. **CDI ao lado de "Deu lucro?".** Três das doze davam lucro e perdiam do CDI nos mesmos dias. A tela passa a dizer quanto o CDI deu. É
+    informação: não entra na aprovação.
+21. **No alvo, tocar não basta.** O teste vendia no alvo quando a máxima do dia era exatamente ele. Na prática a ordem espera na fila, e pode não
+    sair. Agora o preço tem de passar do alvo, no teste e no robô; no stop, tocar continua vendendo. A mudança só piora os resultados: era a
+    conferência 3 da revisão, e exigir 0,05% além do alvo tirava 0,05 p.p. por operação do IFR2, que é o limite fixado lá.
+22. **Testes da versão 2** continuam guardados, marcados como "teste antigo", e não autorizam aviso.
+23. **Chance de aprovar por sorte, medida de novo** na base longa: 18 de 6.000 testes em preços sorteados (0,30%). É o número que a tela usa; o do
+    item 17 (0,87%) era da base curta.
+24. **Stop no fechamento, uma opção nova** (`stop-no-fechamento.md`, provada em 2001–2012). `exit.stopAt: 'close'`: o candle que toca no stop vende no
+    fechamento dele, não no preço do stop. O stop continua valendo antes do alvo no mesmo candle, e a compra continua proibida se a abertura já vier
+    no stop. O robô só vende quando o candle fecha; no toque, ele avisa uma vez. Sem a opção, nada muda, e a versão do teste continua 3. Uma
+    estratégia com a opção é outra estratégia: passa pelos mesmos cinco critérios.
+
 A regra do usuário (reprovada na versão 1) roda uma vez na versão 2 e os dois resultados ficam no registro.
 
 **Resultado (30/12/2026):** reprovada de novo. 516 operações, +0,13% por operação, vantagem de +0,25 p.p. (intervalo de

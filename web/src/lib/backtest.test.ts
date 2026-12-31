@@ -24,6 +24,12 @@ test('stop dentro do candle usa o pior preço em caso de gap', () => {
   assert.equal(r.trades[0].reason, 'stop');
   assert.equal(r.trades[0].exitPrice, 8);
 });
+test('tocar no stop vende; no alvo, o preço tem de passar', () => {
+  const o = { ...DEFAULT_OPTS, stopPct: 10, targetPct: 10, costPct: 0 }, go = (high: number, low: number) => simulate([bar(1, 100, 100, 100, 100), bar(2, 100, 101, 99, 100), bar(3, 100, high, low, 100)], [true, false, false], [false, false, false], o).trades[0];
+  assert.deepEqual([go(105, 90).reason, go(105, 90).exitPrice], ['stop', 90]);
+  assert.equal(go(110, 95).reason, 'em aberto', 'a máxima foi exatamente o alvo: a ordem podia estar na fila');
+  assert.equal(go(110.01, 95).reason, 'alvo'); assert.ok(Math.abs(go(110.01, 95).exitPrice - 110) < 1e-9);
+});
 test('stop e alvo no mesmo candle: vale o stop (conservador)', () => {
   const c = [bar(0, 10, 10, 10, 10), bar(1, 10, 12, 9, 10)];
   const buy = F(2); buy[0] = true;

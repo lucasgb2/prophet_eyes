@@ -2,6 +2,13 @@ import type { Candle } from './types';
 
 export type Series = (number | null)[];
 
+/**
+ * Maior que, e maior ou igual, em que dois números que só diferem no arredondamento (menos de 1 parte em 1 bilhão) são iguais. O ajuste
+ * de desdobramento multiplica os preços: sem isto, uma máxima igual ao alvo contava ou não conforme os eventos que o papel teria depois.
+ */
+export const above = (a: number, b: number) => a - b > 1e-9 * Math.abs(b);
+export const atLeast = (a: number, b: number) => !above(b, a);
+
 export function sma(v: number[], n: number): Series {
   const out: Series = [];
   let sum = 0;

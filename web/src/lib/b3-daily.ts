@@ -37,7 +37,7 @@ const chain = async (symbol: string) => chainOf(symbol, (await pool.query<Link>(
 export async function dailyRows(symbol: string): Promise<{ rows: ScanRow[]; codes: string[] }> {
   const codes = await chain(symbol);
   const { rows } = await pool.query<ScanRow>(
-    `SELECT symbol, extract(epoch from ts)::float8 AS time, open, high, low, close, volume, financial, dismes FROM scan_daily WHERE symbol = ANY($1) ORDER BY ts`, [codes.map((c) => c.symbol)]);
+    `SELECT symbol, extract(epoch from ts)::float8 AS time, open, high, low, close, volume, financial, dismes, event FROM scan_daily WHERE symbol = ANY($1) ORDER BY ts`, [codes.map((c) => c.symbol)]);
   return { rows: rows.filter((r) => codes.some((c) => c.symbol === r.symbol && r.time >= c.from && r.time < c.until)), codes: codes.map((c) => c.symbol) };
 }
 

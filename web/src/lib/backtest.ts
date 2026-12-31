@@ -1,4 +1,4 @@
-import { INDICATORS, type IndicatorId } from './indicators';
+import { above, atLeast, INDICATORS, type IndicatorId } from './indicators';
 import type { Candle } from './types';
 
 export type BacktestOpts = {
@@ -26,6 +26,8 @@ export type ExitPlan = {
   levels(signal: number, entry: number): Levels | null;
   /** Alvo que muda a cada candle (só com os candles anteriores a ele). */
   targetAt(i: number): number | null;
+  /** Tocou no stop: vende no fechamento daquele candle, e não no preço do stop. */
+  stopAtClose?: boolean;
 };
 
 /** Níveis de uma compra na abertura do candle `i`, ou null se ela não deve ser feita: abertura já no stop, já no alvo ou sem stop calculável. */
@@ -33,7 +35,7 @@ export function entryLevels(p: ExitPlan, i: number, price: number): Levels | nul
   const lv = i > 0 ? p.levels(i - 1, price) : null;
   if (!lv) return null;
   const target = lv.target ?? p.targetAt(i);
-  return (lv.stop !== null && price <= lv.stop) || (target !== null && price >= target) ? null : lv;
+  return (lv.stop !== null && atLeast(lv.stop, price)) || (target !== null && atLeast(price, target)) ? null : lv;
 }
 
 export type Trade = {
@@ -55,7 +57,9 @@ export type Result = {
 /**
  * Núcleo da simulação (long-only), sem depender dos indicadores:
  * sinal no fechamento do candle i => entrada/saída na ABERTURA do candle i+1 (sem olhar o futuro).
- * Stop e alvo são checados dentro do candle (stop primeiro se os dois forem tocados; gap abre pior preço).
+ * Stop e alvo são checados dentro do candle (stop primeiro se os dois forem tocados; gap abre pior preço). Tocar no stop vende
+ * (com `stopAtClose`, no fechamento daquele candle); no alvo,
+ * o preço tem de passar: uma ordem parada no preço exato da máxima do dia espera na fila, e pode não sair.
  * Posição aberta no fim é marcada a mercado no último fechamento.
  * Com `plan`, as saídas vêm dele (stop, alvo, prazo e venda por condição) e as de `o` não contam, só o custo.
  */
@@ -85,8 +89,8 @@ export function simulate(c: Candle[], buy: boolean[], sell: boolean[], o: Backte
     pendingEntry = false;
     if (pos) {
       const stop = pos.stop, target = pos.target ?? (plan ? plan.targetAt(i) : null);
-      if (stop !== null && c[i].low <= stop) close(i, Math.min(c[i].open, stop), 'stop');
-      else if (target !== null && c[i].high >= target) close(i, Math.max(c[i].open, target), 'alvo');
+      if (stop !== null && atLeast(stop, c[i].low)) close(i, plan?.stopAtClose ? c[i].close : Math.min(c[i].open, stop), 'stop');
+      else if (target !== null && above(c[i].high, target)) close(i, Math.max(c[i].open, target), 'alvo');
     }
     if (pos) {
       inMarket++;

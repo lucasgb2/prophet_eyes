@@ -9,6 +9,7 @@ import { historyOf } from './b3-daily';
 import { closedCount } from './journal';
 import { bovaDaily, marketFor } from './market-index';
 import { fmtPrice, type MarketId } from './markets';
+import { loadCdi } from './performance-store';
 import { checkDue } from './robot';
 import { MAX_AGE_S } from './signal-watch';
 import { strategyPlan, strategySignals, unfit, usesMarket, validateStrategy, warmup, type Strategy } from './strategy';
@@ -39,6 +40,8 @@ export type TestSummary = {
   oldRuler: boolean;
   n: number; winRate: number | null; meanPct: number | null; /** Só no teste em um papel. */ totalReturnPct: number | null; buyHoldPct: number | null; profitFactor: number | null; avgBars: number | null; perPaperYear: number | null;
   edgePct: number | null; ciLow: number | null; ciHigh: number | null; notAbove: number | null; bovaEdgePct: number | null;
+  /** O CDI dos mesmos dias, na mesma conta de "Deu lucro?" (lib/strategy-text.ts, profitOf). */
+  cdiPct: number | null;
   /** Em que dados: quantos papéis, de quando a quando e, nas ações da B3, quando saiu a primeira operação. */
   papers: number; from: number | null; to: number | null; firstAt: number | null;
 };
@@ -75,6 +78,7 @@ export async function listStrategies(userId: number): Promise<{ strategies: Stra
               (result->>'totalReturnPct')::float8 AS "totalReturnPct", (result->>'buyHoldPct')::float8 AS "buyHoldPct", (result->>'profitFactor')::float8 AS "profitFactor", (result->>'avgBars')::float8 AS "avgBars", (result->>'perPaperYear')::float8 AS "perPaperYear",
               (result->'ruler'->>'edgePct')::float8 AS "edgePct", (result->'ruler'->>'ciLow')::float8 AS "ciLow", (result->'ruler'->>'ciHigh')::float8 AS "ciHigh",
               (result->'ruler'->>'notAbove')::float8 AS "notAbove", (result->'bova'->>'edgePct')::float8 AS "bovaEdgePct",
+              coalesce(result->'cdi'->>'totalPct', result->'cdi'->>'meanPct')::float8 AS "cdiPct",
               (result->>'papers')::int AS papers, (result->>'from')::float8 AS "from", (result->>'to')::float8 AS "to", (result->'sums'->0->>'t')::float8 AS "firstAt"
          FROM strategy_tests WHERE user_id=$1 AND strategy_id IS NOT NULL
         ORDER BY strategy_id, def_hash, mode, market, symbol, timeframe, result->'v', tested_at DESC`, [userId]),
@@ -157,7 +161,7 @@ export async function loadUniverse(nowS = Date.now() / 1000): Promise<Paper[]> {
   const key = `${base.from}|${base.to}`;
   if (universe && universe.key === key && nowS - universe.at < UNIVERSE_TTL_S) return universe.papers;
   const { rows } = await pool.query(
-    `SELECT symbol, extract(epoch from ts)::float8 AS time, open, high, low, close, volume, financial, dismes FROM scan_daily
+    `SELECT symbol, extract(epoch from ts)::float8 AS time, open, high, low, close, volume, financial, dismes, event FROM scan_daily
       WHERE symbol = ANY($1) AND kind='A' AND ts BETWEEN to_timestamp($2) AND to_timestamp($3) ORDER BY symbol, ts`, [base.symbols, base.from, base.to]);
   const by = new Map<string, UniverseRow[]>();
   for (const r of rows as UniverseRow[]) if (isStock(r.symbol)) (by.get(r.symbol) ?? by.set(r.symbol, []).get(r.symbol)!).push(r);
@@ -202,14 +206,14 @@ export async function runStrategyTest(userId: number, id: number, p: TestParams)
   if (no) throw new TestError(no);
   let result: StrategyTest;
   if (p.mode === 'universe') {
-    const [papers, bova] = await Promise.all([loadUniverse(), bovaCandles(def)]);
+    const [papers, bova, cdi] = await Promise.all([loadUniverse(), bovaCandles(def), loadCdi()]);
     if (!papers.length) throw new TestError('O diário das ações da B3 ainda está sendo carregado.', 409);
-    result = await testStrategyInTurns(papers, def, 'universe', { timeframe: '1d', market: 'b3', bova });
+    result = await testStrategyInTurns(papers, def, 'universe', { timeframe: '1d', market: 'b3', bova, cdi });
   } else {
     const candles = await paperCandles(p.symbol, p.timeframe, p.market), need = Math.max(HISTORY.minCandles, warmup(def) + 1);
     if (candles.length < need) throw new TestError(`${p.symbol} tem só ${candles.length} candles em ${p.timeframe}: esta estratégia precisa de pelo menos ${need} para ser testada.`);
-    const bova = p.timeframe === '1d' && p.market === 'b3' ? await bovaCandles(def) : null;
-    result = await testStrategyInTurns([{ symbol: p.symbol, candles, eligible: candles.map(() => true) }], def, 'symbol', { timeframe: p.timeframe, market: p.market, symbol: p.symbol, bova });
+    const b3 = p.market === 'b3', bova = b3 && p.timeframe === '1d' ? await bovaCandles(def) : null, cdi = b3 ? await loadCdi() : null;
+    result = await testStrategyInTurns([{ symbol: p.symbol, candles, eligible: candles.map(() => true) }], def, 'symbol', { timeframe: p.timeframe, market: p.market, symbol: p.symbol, bova, cdi });
   }
   const testId = (await pool.query(
     `INSERT INTO strategy_tests(user_id,strategy_id,name,def_hash,def,mode,market,symbol,timeframe,verdict,result) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,

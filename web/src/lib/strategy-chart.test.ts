@@ -91,7 +91,7 @@ const answered = (over: Partial<StrategyTest> = {}, fails: string[] = []): Strat
   criteria: ['media', 'regua', 'intervalo', 'placebo', 'metades'].map((id): Criterion => ({ id, label: id, ok: !fails.includes(id), detail: id === 'intervalo' ? 'de -0,10 a +1,10 p.p.' : '' })), ...over,
 } as StrategyTest);
 
-test('deu lucro? só o resultado, sem comparar com nada', () => {
+test('deu lucro? o resultado e, quando há, o CDI dos mesmos dias', () => {
   const paper = (totalReturnPct: number, over: Partial<StrategyTest> = {}) => profitAnswer(answered({ mode: 'symbol', symbol: 'PETR4', n: 8, totalReturnPct, ...over }));
   assert.deepEqual(paper(-2.7), { head: 'Não', text: 'R$ 10.000 viraram R$ 9.730 em 8 operações, já com o custo e reinvestindo tudo.' });
   assert.equal(paper(12, { verdict: 'reprovada', n: 1 }).head, 'Sim', 'reprovada também pode ter dado lucro');
@@ -100,6 +100,8 @@ test('deu lucro? só o resultado, sem comparar com nada', () => {
   assert.deepEqual(profitAnswer(answered({ meanPct: 0.53 })), { head: 'Sim', text: 'Com R$ 10.000 em cada operação, o lucro médio foi de R$ 53 por operação, já com o custo.' });
   assert.deepEqual(profitAnswer(answered({ meanPct: -0.21 }, ['media'])), { head: 'Não', text: 'Com R$ 10.000 em cada operação, a perda média foi de R$ 21 por operação, já com o custo.' });
   assert.equal(profitAnswer(answered({ n: 0, meanPct: null })).head, 'Sem operações');
+  assert.match(profitAnswer(answered({ meanPct: 0.53, cdi: { meanPct: 0.88, totalPct: null } })).text, /já com o custo\. O CDI daria R\$ 88 nos mesmos dias \(os dividendos das ações não entram na conta\)\.$/);
+  assert.match(paper(12, { cdi: { meanPct: 0.5, totalPct: 31 } }).text, /reinvestindo tudo\. No CDI, só nos dias em que a regra esteve comprada, virariam R\$ 13\.100 \(os dividendos das ações não entram na conta\)\.$/);
 });
 
 test('a regra ajudou? fala do que pesou primeiro e não cita a régua nova em teste antigo', () => {

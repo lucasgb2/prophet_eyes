@@ -71,7 +71,8 @@ function market(n: number, seed: number): Candle[] {
 const REASON: Record<string, string> = { stop: 'stop loss', alvo: 'stop gain', tempo: 'prazo', 'sinal contrário': 'sinal de venda' };
 
 test('robô de estratégia faz as mesmas operações do teste no histórico, avançando aos poucos', () => {
-  const all: [string, Strategy][] = [['exemplo', EXAMPLE_STRATEGY], ...CATALOG.map((t): [string, Strategy] => [t.key, t.def])];
+  const ready: [string, Strategy][] = [['exemplo', EXAMPLE_STRATEGY], ...CATALOG.map((t): [string, Strategy] => [t.key, t.def])];
+  const all = [...ready, ...ready.map(([k, d]): [string, Strategy] => [`${k}, stop no fechamento`, { ...d, exit: { ...d.exit, stopAt: 'close' } }])];
   const index = market(900, 5);
   const reasons = new Set<string>();
   for (const [name, def] of all) {
@@ -89,13 +90,40 @@ test('robô de estratégia faz as mesmas operações do teste no histórico, ava
         }
       }
       const got = s.trades.map((t) => [t.entryTime, t.entryPrice, t.exitTime, t.exitPrice, t.reason, t.pct.toFixed(9)]);
-      assert.deepEqual(got, bt.map((t) => [t.entryTime, t.entryPrice, t.exitTime, t.exitPrice, REASON[t.reason], t.retPct.toFixed(9)]), `${name}, série ${seed}`);
+      assert.deepEqual(got, bt.map((t) => [t.entryTime, t.entryPrice, t.exitTime, t.exitPrice, REASON[t.reason] + (t.reason === 'stop' && def.exit.stopAt ? ', no fechamento' : ''), t.retPct.toFixed(9)]), `${name}, série ${seed}`);
       assert.equal(seen.filter((x) => x === 'sell').length, bt.length);
       total += bt.length; bt.forEach((t) => reasons.add(t.reason));
     }
     assert.ok(total > 0, `${name}: sem operações, o teste não vale`);
   }
   assert.deepEqual([...reasons].sort(), ['alvo', 'sinal contrário', 'stop', 'tempo'], 'as quatro saídas aparecem');
+});
+
+test('empates: o ajuste de desdobramento multiplica os preços e não muda nenhuma operação, no teste nem no robô', () => {
+  const cents = (x: number) => Math.round(x * 100) / 100, index = market(900, 5), scale = (k: Candle[], f: number, g = (x: number) => x) => k.map((x) => ({ ...x, open: g(x.open * f), high: g(x.high * f), low: g(x.low * f), close: g(x.close * f) }));
+  const simple: Strategy = { steps: [{ conds: [{ t: 'above_ma', ma: 'ema', n: 21 }] }], window: 10, exit: { stopPct: 4, targetPct: 8, maxBars: null } };
+  for (const def of [simple, EXAMPLE_STRATEGY, ...CATALOG.map((t) => t.def)]) for (const seed of [1, 2, 3, 4]) {
+    const c = scale(market(900, seed), 0.2, cents), ops = (k: Candle[]) => paperTrades(k, def, undefined, index).trades.map((t) => [t.entryTime, t.exitTime, t.reason]); // em centavos, uns 8 reais: empates de sobra
+    for (const f of [1 / 3, 1 / 1.1, 0.07]) {
+      const k = scale(c, f), plan = strategyPlan(k, def, index);
+      assert.deepEqual(ops(k), ops(c));
+      const robot = advance(initialState(1000, k[0].time), k, k.length, plan.signal.map(Number), { ...cfg, step: 1e-8, costPct: TEST_COST_PCT }, plan).state.trades;
+      assert.deepEqual(robot.map((t) => [t.entryTime, t.exitTime, t.reason]), ops(c).filter((t) => t[2] !== 'em aberto').map((t) => [t[0], t[1], REASON[t[2]]]));
+    }
+  }
+});
+
+test('stop no fechamento: no candle em formação o robô só avisa, uma vez, e vende quando ele fecha', () => {
+  const def: Strategy = { steps: [{ conds: [{ t: 'bullish' }] }], window: 1, exit: { stopPct: 5, targetPct: 5, maxBars: null, stopAt: 'close' } };
+  const day = [c(1, 10, 10), c(2, 10, 11, 11, 9.8), c(3, 11, 10.9, 11.1, 10.8), c(4, 10.9, 10.7, 11.9, 10)]; // no candle 4 passa do alvo e toca no stop (10,45)
+  const plan = strategyPlan(day, def), go = (s: ReturnType<typeof initialState>, n: number, closed: number) => advance(s, day.slice(0, n), closed, plan.signal.map(Number), { ...cfg, costPct: 0.2 }, plan);
+  const bought = go(initialState(1000, 1), 3, 3).state, live = go(bought, 4, 3), again = go(live.state, 4, 3), end = go(again.state, 4, 4);
+  assert.deepEqual(live.events, [{ type: 'touch', stop: 11 * 0.95 }]);
+  assert.ok(live.state.position && !live.state.trades.length && !live.state.pending);
+  assert.deepEqual([again.events, again.state.position], [[], live.state.position], 'olhar de novo não repete o aviso');
+  assert.deepEqual(end.events.map((e) => e.type), ['sell']);
+  assert.deepEqual([end.state.trades[0].exitTime, end.state.trades[0].exitPrice, end.state.trades[0].reason], [4, 10.7, 'stop loss, no fechamento']);
+  assert.equal(go(bought, 4, 4).state.trades[0].exitPrice, 10.7, 'sem ter visto o candle em formação, dá no mesmo');
 });
 
 test('robô de estratégia: guarda stop e alvo da compra, conta o prazo e não compra acima do alvo', () => {

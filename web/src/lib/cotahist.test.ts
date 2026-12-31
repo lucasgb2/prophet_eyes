@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustSplits, kindOf, nameOf, parseDaily, parseLine, type HistRow } from './cotahist';
+import { adjustSplits, eventOf, kindOf, nameOf, parseDaily, parseLine, type Event, type HistRow } from './cotahist';
 
 // linha real do arquivo da B3 (PETR4, 26/11/2026)
 const REAL = '012026112602PETR4       010PETROBRAS   PN      N2   R$  000000000426100000000044000000000004232000000000428200000000043190000000004307000000000431957597000000000043533300000000186418865200000000000000009999123100000010000000000000BRPETRACNPR6230';
@@ -27,6 +27,23 @@ test('cisão sai do preço, mas não mexe no volume; grupamento incomum mexe nos
   assert.ok(Math.abs(spin.candles[0].close - 8.74) < 1e-9, 'o fechamento anterior encosta na abertura'); assert.equal(spin.candles[0].volume, 100);
   const group = adjustSplits([row(1, 0.01, 1), row(2, 1.25, 2, 1.2)]); // 120 para 1
   assert.ok(Math.abs(group.candles[0].close - 1.2) < 1e-9); assert.equal(group.candles[0].volume, 1); assert.equal(group.splits.length, 1);
+});
+test('a marca de evento da B3: bonificação e cisão, sozinhas ou junto com dividendo', () => {
+  const spec = (x: string) => eventOf(REAL.slice(0, 39) + x.padEnd(10) + REAL.slice(49));
+  assert.deepEqual(['ON  EB  NM', 'PN  EDB N1', 'UNT EJB N2', 'PN  EBS'].map(spec), ['B', 'B', 'B', 'B']);
+  assert.deepEqual(['ON  EC  NM', 'PN  EDC N1', 'ON  ERC'].map(spec), ['C', 'C', 'C']);
+  assert.deepEqual(['PN      N2', 'PN  EJ  N1', 'ON  ED  EB', 'ON  EG  NM', 'ON  EBG NM', 'ON  ES', 'CI  ER'].map(spec), [null, null, null, null, null, null, null]);
+  assert.equal(parseLine(REAL)!.event, null);
+});
+test('bonificação e cisão pequenas: valem no primeiro pregão com a marca, e só com ela', () => {
+  const at = (event: Event | null, before: Event | null, from: number, to: number, dismes = 2) => adjustSplits([{ ...row(1, from, 1), event: before }, { ...row(2, to, dismes), event }]);
+  const bonus = at('B', null, 39.99, 36.3); // ITUB4 em 18/10/2016: 10% em ações
+  assert.ok(Math.abs(bonus.candles[0].close - 39.99 / 1.1) < 1e-9); assert.equal(bonus.candles[0].volume, 110); assert.equal(bonus.splits[0].ratio, 1 / 1.1);
+  assert.deepEqual([26.45 / 34.5, 0.8, 0.83, 0.95].map((x) => 1 / at('B', null, 1, x).splits[0].ratio).map((x) => Number(x.toFixed(9))), [1.3, 1.25, 1.2, 1.05]);
+  const spin = at('C', null, 10, 9.4);
+  assert.ok(Math.abs(spin.candles[0].close - 9.4) < 1e-9); assert.equal(spin.candles[0].volume, 100, 'na cisão a quantidade de ações é a mesma');
+  assert.equal(at('B', null, 10, 5).splits[0].ratio, 0.5, 'salto grande: continua a proporção típica');
+  for (const none of [at('B', 'B', 10, 9.1), at('B', null, 10, 9.9), at('C', null, 10, 9.9), at(null, null, 10, 9.1), at('B', null, 10, 9.1, 1)]) assert.equal(none.splits.length, 0);
 });
 test('queda de dividendo ou tombo sem evento não são ajustados', () => {
   assert.equal(adjustSplits([row(1, 40, 1), row(2, 38, 2)]).splits.length, 0); // evento, salto pequeno

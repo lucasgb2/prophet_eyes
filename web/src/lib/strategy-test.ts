@@ -6,11 +6,12 @@
 import { DEFAULT_OPTS, simulate, type BacktestOpts, type Trade } from './backtest';
 import { adjustSplits, type HistRow } from './cotahist';
 import { PERIOD_S } from './next-candle';
+import { brDay, cdiBetween, type Series as Rates } from './performance';
 import { brDayNo, strategyPlan, warmup, type Strategy } from './strategy';
 import type { Candle, Timeframe } from './types';
 
 /** Versão do teste: um resultado de versão antiga usa outra régua e não autoriza aviso. */
-export const TEST_VERSION = 2;
+export const TEST_VERSION = 3;
 export const TEST_COST_PCT = 0.2;
 export const MIN_TRADES = { symbol: 30, universe: 100 } as const;
 export const EDGE_MIN_PP = 0.3;
@@ -23,8 +24,8 @@ export const UNIVERSE = { minCandles: 252, top: 50, maxGapDays: 15 };
  * a cada 252 candles) costuma juntar 30 operações.
  */
 export const HISTORY = { minCandles: 60, minDays: 365, fewCandles: 600 };
-/** Parte dos testes que passou em todos os critérios em preços sorteados, onde não há nada a explorar: 52 de 6.000 (estudo/estrategia/criterios.md, item 17). */
-export const LUCK = 0.0087;
+/** Parte dos testes que passou em todos os critérios em preços sorteados, onde não há nada a explorar: 18 de 6.000, no diário desde 2012 (estudo/estrategia/criterios.md, item 23). */
+export const LUCK = 0.003;
 const MAX_TRADES_SHOWN = 200, MAX_POINTS = 300;
 
 export type Paper = { symbol: string; candles: Candle[]; /** Candle em que o sinal pode valer (liquidez do dia). */ eligible: boolean[] };
@@ -46,6 +47,11 @@ export type StrategyTest = {
   ruler: { meanPct: number | null; edgePct: number | null; ciLow: number | null; ciHigh: number | null; notAbove: number | null };
   /** Só informa, não entra no veredito. `trades`: operações com BOVA11 nas mesmas datas; `holdPct`: BOVA11 comprado e segurado no período; `from`: o primeiro candle dele. */
   bova: { trades: number; edgePct: number | null; holdPct: number | null; from?: number | null } | null;
+  /**
+   * Só informa: o CDI dos mesmos dias, em média por operação e, em um papel, juntando todas. null: fora da B3, ou sem a série do Banco Central.
+   * Testes de antes de 31/12/2026 não têm.
+   */
+  cdi?: { meanPct: number; totalPct: number | null } | null;
   placebo: { runs: number; meanPct: number | null; beats: number | null };
   halves: { firstEdgePct: number | null; secondEdgePct: number | null; withoutBestYearEdgePct: number | null; bestYear: number | null };
   years: { year: number; n: number; meanPct: number; edgePct: number }[];
@@ -188,7 +194,7 @@ export function sameDayRuler(papers: Paper[]): Ruler {
   };
 }
 
-type Rec = TradeView & { month: string; year: number; basePct: number };
+type Rec = TradeView & { month: string; year: number; basePct: number; cdi: number | null };
 
 // ---------------------------------------------------------------------------------------------------- BOVA11
 
@@ -231,8 +237,8 @@ function* placeboMeans(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe'
 
 // ---------------------------------------------------------------------------------------------------- teste
 
-/** `bova`: diário do BOVA11 (comparação e condições que olham o mercado). `placebo: false` pula os sorteios (só para estudos). */
-type Opts = { timeframe: string; market?: string | null; symbol?: string | null; bova?: Candle[] | null; placebo?: boolean };
+/** `bova`: diário do BOVA11 (comparação e condições que olham o mercado). `cdi`: taxa de cada dia. `placebo: false` pula os sorteios (só para estudos). */
+type Opts = { timeframe: string; market?: string | null; symbol?: string | null; bova?: Candle[] | null; cdi?: Rates | null; placebo?: boolean };
 
 /** Teste completo. `papers`: um papel (modo papel) ou todos os elegíveis (modo universo). */
 export function testStrategy(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe', o: Opts): StrategyTest {
@@ -267,7 +273,7 @@ function* steps(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe', o: Op
     for (const t of res.trades) {
       const basePct = ruler(t);
       recs.push({ symbol: p.symbol, entryTime: t.entryTime, exitTime: t.exitTime, entryPrice: t.entryPrice, exitPrice: t.exitPrice, retPct: t.retPct, basePct, edgePct: t.retPct - basePct,
-        bovaPct: bova ? bovaReturn(bova, t) : null, bars: t.bars, reason: t.reason, month: monthOf(t.entryTime), year: yearOf(t.entryTime) });
+        bovaPct: bova ? bovaReturn(bova, t) : null, bars: t.bars, reason: t.reason, month: monthOf(t.entryTime), year: yearOf(t.entryTime), cdi: o.cdi ? cdiBetween(o.cdi, brDay(t.entryTime), brDay(t.exitTime)) : null });
     }
     yield;
   }
@@ -293,6 +299,9 @@ function* steps(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe', o: Op
   const bovaEdge = mean(bovaRecs.map((r) => r.retPct - r.bovaPct!));
   const inRange = bova && from != null && to != null ? [...bova.values()].filter((x) => x.time >= from! && x.time <= to!).sort((a, b) => a.time - b.time) : [];
   const bovaHold = inRange.length > 1 ? (inRange.at(-1)!.close / inRange[0].open - 1) * 100 : null;
+
+  // CDI: só se a série cobre todas as operações
+  const cdis = recs.flatMap((r) => r.cdi ?? []), cdi = n && cdis.length === n ? { meanPct: mean(cdis)! * 100, totalPct: single && (cdis.reduce((a, x) => a * (1 + x), 1) - 1) * 100 } : null;
 
   // placebo
   const pl = n && o.placebo !== false ? yield* placeboMeans(papers, s, mode, market) : [], plMean = mean(pl), realMean = mean(rets);
@@ -340,11 +349,12 @@ function* steps(papers: Paper[], s: Strategy, mode: 'symbol' | 'universe', o: Op
     totalReturnPct: single?.totalReturnPct ?? null, buyHoldPct: single?.buyHoldPct ?? null, maxDrawdownPct: single?.maxDrawdownPct ?? null, exposurePct: single?.exposurePct ?? null,
     ruler: { meanPct: mean(recs.map((r) => r.basePct)), edgePct: edgeMean, ciLow: ci?.low ?? null, ciHigh: ci?.high ?? null, notAbove: ci?.notAbove ?? null },
     bova: bova ? { trades: bovaRecs.length, edgePct: bovaEdge, holdPct: bovaHold, from: inRange[0]?.time ?? null } : null,
+    cdi,
     placebo: { runs: pl.length, meanPct: plMean, beats },
     halves: { firstEdgePct: firstEdge, secondEdgePct: secondEdge, withoutBestYearEdgePct: withoutBest, bestYear },
     years, byPaper: [...group((r) => r.symbol)].map(([symbol, g]) => ({ symbol, n: g.length })).sort((a, b) => b.n - a.n || a.symbol.localeCompare(b.symbol)),
     minTrades, criteria, verdict,
-    trades: recs.slice(-MAX_TRADES_SHOWN).map(({ month: _m, year: _y, basePct: _b, ...t }) => t),
+    trades: recs.slice(-MAX_TRADES_SHOWN).map(({ month: _m, year: _y, basePct: _b, cdi: _c, ...t }) => t),
     series, sums,
   };
 }

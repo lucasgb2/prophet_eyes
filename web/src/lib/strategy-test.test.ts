@@ -36,6 +36,12 @@ test('saídas novas, conferidas à mão', () => {
   assert.deepEqual(short([up, k(1, 10, 11.9, 9.5, 9.8), k(2, 9.8, 12.5, 9.7, 9.7)], setup), [[1, 2, 10, 12, 'alvo']]);
   assert.deepEqual(short([up, k(1, 10, 10.1, 8.9, 9.8), k(2, 9.8, 9.9, 9.7, 9.7)], setup), [[1, 1, 10, 9, 'stop']]);
   assert.deepEqual(short([up, k(1, 10, 10.1, 9.5, 9.8), k(2, 8.5, 8.8, 8.4, 8.4)], setup), [[1, 2, 10, 8.5, 'stop']], 'abriu abaixo do stop: vende na abertura');
+  // stop no fechamento: vende no fechamento do candle que tocou, para melhor ou para pior, também na abertura abaixo do stop; o alvo do mesmo dia não conta
+  const late = exits(UP, { stop: { t: 'setup' }, target: { t: 'r', k: 2 }, stopAt: 'close' });
+  assert.deepEqual(short([up, k(1, 10, 10.1, 8.9, 9.8), k(2, 9.8, 9.9, 9.7, 9.7)], late), [[1, 1, 10, 9.8, 'stop']]);
+  assert.deepEqual(short([up, k(1, 10, 12.5, 7, 7.2), k(2, 7.2, 7.3, 7, 7)], late), [[1, 1, 10, 7.2, 'stop']]);
+  assert.deepEqual(short([up, k(1, 10, 10.1, 9.5, 9.8), k(2, 8.5, 8.8, 8.4, 8.45)], late), [[1, 2, 10, 8.45, 'stop']]);
+  assert.deepEqual(short([up, k(1, 10, 11.9, 9.5, 9.8), k(2, 9.8, 12.5, 9.7, 9.7)], late), [[1, 2, 10, 12, 'alvo']], 'sem tocar no stop, nada muda');
   // abertura já no stop: não compra, e um novo sinal depois compra
   assert.deepEqual(short([up, k(1, 8.9, 8.95, 8.5, 8.6), k(2, 8.6, 9, 8.5, 8.9), k(3, 8.8, 8.9, 8.7, 8.7)], setup), [[3, 3, 8.8, 8.7, 'em aberto']]);
   // alvo na máxima dos 2 anteriores: anda. No candle 3 ela é 10,3 e o preço passa por ela
@@ -154,6 +160,18 @@ test('BOVA11 nas mesmas datas: só no diário, só como informação, e as conta
   assert.ok(Math.abs(diffs.reduce((x, y) => x + y, 0) / diffs.length - edge) < 1.5, 'mesma ordem de grandeza nas últimas 200');
   const intraday = testStrategy([paper(c)], bullish, 'symbol', { timeframe: '15m', bova });
   assert.equal(intraday.bova, null);
+});
+
+test('CDI nos mesmos dias: só informa, e some se a série não cobre todas as operações', () => {
+  const papers = ['AAAA3', 'BBBB4'].map((s, k) => paper(series(600, 100 + k, 1.2), s)), day = (t: number) => new Date((t - 3 * 3600) * 1000).toISOString().slice(0, 10);
+  const cdi = papers[0].candles.map((c, i): [string, number] => [day(c.time), i % 2 ? 0.05 : 0.04]), three: Strategy = { ...bullish, exit: { ...bullish.exit, maxBars: 3 } };
+  const go = (rates: typeof cdi | null) => testStrategy(papers, three, 'universe', { timeframe: '1d', placebo: false, cdi: rates }), r = go(cdi);
+  const hand = paperTrades(papers[0].candles, three).trades.concat(paperTrades(papers[1].candles, three).trades).map((t) => { let f = 1; for (let i = t.entryIdx; i < t.exitIdx; i++) f *= 1 + (i % 2 ? 0.05 : 0.04) / 100; return (f - 1) * 100; });
+  assert.ok(Math.abs(r.cdi!.meanPct - hand.reduce((a, b) => a + b, 0) / hand.length) < 1e-9); assert.equal(r.cdi!.totalPct, null);
+  assert.deepEqual({ ...r, cdi: null }, go(null), 'nada mais muda');
+  assert.equal(go(cdi.slice(300)).cdi, null); assert.equal(go([]).cdi, null);
+  const one = testStrategy([papers[0]], three, 'symbol', { timeframe: '1d', placebo: false, cdi }), own = hand.slice(0, one.n);
+  assert.ok(Math.abs(one.cdi!.totalPct! - (own.reduce((a, x) => a * (1 + x / 100), 1) - 1) * 100) < 1e-9);
 });
 
 test('universo: elegível só entre os maiores do dia, e papel curto fica de fora', () => {

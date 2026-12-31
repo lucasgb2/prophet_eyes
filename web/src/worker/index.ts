@@ -225,7 +225,8 @@ async function robotTick() {
       if (!chat) return;
       const px = (n: number) => fmtPrice(r.market, r.symbol, n);
       const levels = e.type === 'buy' ? [e.stop != null && `stop ${px(e.stop)}`, e.target != null && `alvo ${px(e.target)}`].filter(Boolean).join(' · ') : '';
-      const what = e.type === 'buy' ? `COMPRA simulada a ${px(e.price)}${levels && ` (${levels})`}`
+      const what = e.type === 'touch' ? `Tocou no stop loss (${px(e.stop)}). A regra vende no fechamento deste candle, mesmo que o preço volte.`
+        : e.type === 'buy' ? `COMPRA simulada a ${px(e.price)}${levels && ` (${levels})`}`
         : `VENDA simulada a ${px(e.trade.exitPrice)} (${e.trade.reason}): ${e.trade.pct >= 0 ? '+' : ''}${e.trade.pct.toFixed(2).replace('.', ',')}%`;
       await telegram(chat, `🤖 Robô de teste · ${r.symbol} · ${r.timeframe} · ${robotLabel(r)}\n${what}\nSimulação: nenhuma ordem foi enviada.`);
     });

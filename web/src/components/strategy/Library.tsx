@@ -14,7 +14,7 @@ type Row = { s: StrategyRow; t: TestSummary | null; group: Group; no: string | n
 type Key = 'name' | 'profit' | 'buyHoldPct' | 'verdict' | 'n' | 'winRate' | 'edgePct' | 'bovaEdgePct' | 'profitFactor' | 'avgBars' | 'use';
 /** `only`: a coluna só aparece no teste em um papel, ou com a comparação com o BOVA11 ligada. */
 const COLS: { key: Key; label: string; hint: string; only?: 'symbol' | 'bova' }[] = [
-  { key: 'profit', label: 'Deu lucro?', hint: 'Só o resultado, já com 0,2% de custo por operação: a média de cada operação nas ações da B3, o total do período em um papel' },
+  { key: 'profit', label: 'Deu lucro?', hint: 'O resultado, já com 0,2% de custo por operação: a média de cada operação nas ações da B3, o total do período em um papel. Embaixo, o que o CDI deu nos mesmos dias' },
   { key: 'buyHoldPct', label: 'Só segurar', hint: 'Quanto daria comprar o papel no começo do período e não mexer mais', only: 'symbol' },
   { key: 'verdict', label: 'A regra ajudou?', hint: '“Sim” só se passar em todos os critérios, fixados antes de qualquer teste (nos robôs e avisos ela aparece como aprovada)' },
   { key: 'edgePct', label: 'Vantagem', hint: 'Quanto cada operação rendeu a mais que o mesmo tempo comprado sem a estratégia' },
@@ -79,6 +79,7 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
   // a contagem é do que está na tabela, com o filtro de grupo
   const tested = shown.flatMap((r) => r.t ?? []), of = (n: number) => <b>{n} de {tested.length}</b>;
   const won = tested.filter((t) => (profitOf(t) ?? 0) > 0).length, helped = tested.filter((t) => t.verdict === 'aprovada').length, unsure = tested.filter((t) => t.verdict === 'inconclusiva').length;
+  const noCdi = tested.some((t) => t.cdiPct == null), beat = tested.filter((t) => t.n && (profitOf(t) ?? 0) > (t.cdiPct ?? 0)).length;
   const running = shown.reduce((a, r) => a + r.s.robots.running, 0), alerts = shown.reduce((a, r) => a + r.s.alerts.filter((x) => x.active).length, 0);
   const by = (key: Key) => setSort((o) => ({ key, down: o.key === key ? !o.down : key !== 'name' }));
   const head = (key: Key, label: string, hint?: string) => (
@@ -118,7 +119,7 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
                   : !t ? <td colSpan={span} className="muted">{no ?? (empty ? 'Sem dados deste papel para testar.' : <>Ainda não testada aqui. <button disabled={!!queue} onClick={(e) => { e.stopPropagation(); onTest([s.id]); }}>Testar</button>
                     {few && <span className="st-few"> {few}</span>}</>)}</td> : (
                     <>
-                      <td className="c-profit" title={base.mode === 'symbol' ? `Total do período. Em média, ${pct(t.meanPct)} por operação` : 'Média de cada operação, já com o custo'}>{t.n ? <><b>{(profitOf(t) ?? 0) > 0 ? 'Sim' : 'Não'}</b> <Val n={profitOf(t)} d={base.mode === 'symbol' ? 1 : 2} /></> : '—'}</td>
+                      <td className="c-profit" title={base.mode === 'symbol' ? `Total do período. Em média, ${pct(t.meanPct)} por operação` : 'Média de cada operação, já com o custo'}>{t.n ? <><b>{(profitOf(t) ?? 0) > 0 ? 'Sim' : 'Não'}</b> <Val n={profitOf(t)} d={base.mode === 'symbol' ? 1 : 2} />{t.cdiPct != null && <small>CDI {pct(t.cdiPct, base.mode === 'symbol' ? 1 : 2)}</small>}</> : '—'}</td>
                       {base.mode === 'symbol' && <td className="c-buyHoldPct">{pct(t.buyHoldPct, 1)}</td>}
                       <td className="c-verdict" title={t.verdict !== 'inconclusiva' ? undefined : t.n < min ? `Poucas operações: o mínimo para julgar é ${min}` : 'Menos de um ano de histórico: não dá para julgar'}><HelpBadge t={t} /></td>
                       <td className="c-edgePct"><span><Val n={t.edgePct} unit=" p.p." /><Interval t={t} lim={lim} /></span></td>
@@ -139,7 +140,7 @@ export default function Library({ data, base, onBase, queue, onTest, onStop, onO
       </div>
 
       <div className="st-notes muted">
-        <p>{tested.length > 0 && <>{of(won)} {won === 1 ? 'deu' : 'deram'} lucro, já com o custo. {helped ? <>A regra ajudou em {of(helped)}</> : 'Em nenhuma ficou provado que a regra ajudou'}{unsure > 0 && <>, e em <b>{unsure}</b> não dá para saber</>}.</>}{shown.length > tested.length && ` ${count(shown.length - tested.length, 'ainda sem teste aqui', 'ainda sem teste aqui')}.`}{running + alerts > 0 && ` ${count(running, 'robô rodando', 'robôs rodando')} e ${count(alerts, 'aviso ligado', 'avisos ligados')}.`}</p>
+        <p>{tested.length > 0 && <>{of(won)} {won === 1 ? 'deu' : 'deram'} lucro, já com o custo{!noCdi && won > 0 && <>, e {beat ? <b>{beat}</b> : 'nenhuma'} {beat > 1 ? 'renderam' : 'rendeu'} mais que o CDI dos mesmos dias</>}. {helped ? <>A regra ajudou em {of(helped)}</> : 'Em nenhuma ficou provado que a regra ajudou'}{unsure > 0 && <>, e em <b>{unsure}</b> não dá para saber</>}.</>}{shown.length > tested.length && ` ${count(shown.length - tested.length, 'ainda sem teste aqui', 'ainda sem teste aqui')}.`}{running + alerts > 0 && ` ${count(running, 'robô rodando', 'robôs rodando')} e ${count(alerts, 'aviso ligado', 'avisos ligados')}.`}</p>
         <p><b>Dar lucro não quer dizer que a regra ajudou:</b> o papel pode ter subido do mesmo jeito sem ela. É o que a segunda pergunta confere.</p>
         <p><b>Vantagem</b> é quanto cada operação rendeu a mais que {base.mode === 'universe' ? 'comprar todas as ações líquidas nas mesmas datas' : 'comprar o mesmo papel em qualquer dia, pelo mesmo tempo'}. O ponto é a média e o traço, o intervalo de 95% (a escala vai de {pct(-lim, 1).replace('%', '')} a {pct(lim, 1).replace('%', '')} p.p.). <b>Em cinza, o traço passa pelo zero</b>: não dá para separar do acaso.</p>
         <p>Quanto mais regras você testa, maior a chance de uma passar por sorte: em preços sorteados, passaram {num(LUCK * 100, 1)}% dos testes.{data.variations > 0 && ` Você já testou ${count(data.variations, 'regra diferente', 'regras diferentes')}, o que dá uns ${share(1 - (1 - LUCK) ** data.variations)} de chance de pelo menos uma aprovação falsa.`}</p>

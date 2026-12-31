@@ -202,3 +202,25 @@ condições. A escolha de 2012 e a de rodar uma vez cada foram escritas antes, e
 
   Ela dá umas 11 operações por ano na lista inteira, então confirmar com robôs levaria anos. As contas desta lista são só
   descrição: nada nela muda, e nenhuma variação é proposta por causa delas.
+
+## Resultado com o teste versão 3 (31/12/2026, uma rodada cada)
+As mesmas definições e a mesma base (181 papéis, 02/01/2012 a 29/12/2026), depois das correções dos itens 18 a 21 de `criterios.md`: bonificações e cisões pequenas,
+empates de arredondamento e alvo que precisa ser passado. **Esta tabela vale no lugar da anterior.** O CDI é o dos mesmos dias de cada operação, só para informar.
+
+| # | Estratégia | Operações | Acerto | Média por operação | CDI | Vantagem (intervalo de 95%), p.p. | Placebo | Fator de lucro | Metades | Critérios | Veredito |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Cruzamento 9 × 21 | 3.631 | 31% | +0,61% | +0,89% | -0,05 (-0,45 a +0,36) | 80% | 1,17 | +0,12 e -0,22 | 1 de 5 | reprovada |
+| 2 | Setup 9.1 | 8.894 | 32% | -0,09% | +0,26% | -0,05 (-0,18 a +0,07) | 33% | 0,96 | -0,01 e -0,10 | 0 de 5 | reprovada |
+| 3 | Ponto Contínuo | 3.667 | 35% | +0,01% | +0,53% | -0,06 (-0,35 a +0,23) | 30% | 1,00 | +0,12 e -0,25 | 1 de 5 | reprovada |
+| 4 | IFR2 | 8.924 | 65% | -0,15% | +0,10% | +0,04 (-0,05 a +0,13) | 20% | 0,89 | +0,10 e -0,02 | 0 de 5 | reprovada |
+| 5 | Tartarugas 20 | 2.906 | 35% | +0,46% | +0,84% | -0,12 (-0,52 a +0,28) | 67% | 1,12 | +0,19 e -0,44 | 1 de 5 | reprovada |
+| 6 | Mola | 1.640 | 35% | -0,40% | +0,16% | +0,02 (-0,21 a +0,26) | 7% | 0,81 | -0,16 e +0,21 | 0 de 5 | reprovada |
+| 7 | Compressão e estouro | 149 | 62% | +5,81% | +0,75% | +2,77 (-0,06 a +5,77) | 100% | 2,73 | +4,48 e +1,08 | 4 de 5 | reprovada |
+| 8 | Choque de notícia | 294 | 33% | +0,27% | +0,77% | -0,02 (-1,45 a +1,44) | 47% | 1,06 | +1,33 e -1,36 | 1 de 5 | reprovada |
+| 9 | Recuo sem vendedores | 753 | 38% | -0,23% | +0,32% | -0,15 (-0,61 a +0,30) | 33% | 0,93 | -0,45 e +0,14 | 0 de 5 | reprovada |
+| 10 | Força em dia ruim | 633 | 44% | -0,53% | +0,28% | -0,39 (-1,07 a +0,29) | 3% | 0,84 | +0,28 e -1,05 | 0 de 5 | reprovada |
+| — | Recuo na EMA 21 com rompimento (do usuário) | 2.109 | 36% | -0,04% | +0,32% | +0,11 (-0,13 a +0,36) | 83% | 0,99 | +0,15 e +0,08 | 1 de 5 | reprovada |
+| — | Estratégia 2 (do usuário) | 7.302 | 34% | -0,19% | +0,27% | -0,11 (-0,24 a +0,02) | 10% | 0,93 | -0,28 e +0,06 | 0 de 5 | reprovada |
+
+**Nenhuma foi aprovada, e nenhuma mudou de lado por causa dos erros.** Só a Compressão rendeu mais que o CDI dos mesmos dias. `conferir.py` refaz agora as doze, sem código do
+app, com os mesmos números. A Compressão foi levada a 2001–2012 em `terceira-prova.md`: nem confirmada, nem descartada.

@@ -83,12 +83,18 @@ export default function Editor({ initial, data, busy, onSave, onCancel, onRestor
             <h4>Quando vender</h4>
             <div className="stratstep exits">
               <div className="condrow"><b>Stop loss</b>
-                <select aria-label="Tipo de stop loss" value={stopKind} onChange={(e) => setExit({ stopPct: null, stop: undefined, ...STOPS[e.target.value][1] })}>{Object.entries(STOPS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
+                <select aria-label="Tipo de stop loss" value={stopKind} onChange={(e) => setExit({ stopPct: null, stop: undefined, ...(e.target.value === 'none' ? { stopAt: undefined } : {}), ...STOPS[e.target.value][1] })}>{Object.entries(STOPS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
                 {exit.stopPct != null && <>{num('Stop loss em %', exit.stopPct, (stopPct) => setExit({ stopPct }))}<span className="muted">%</span></>}
                 {exit.stop?.t === 'low' && <>{num('Candles da mínima', exit.stop.n, (n) => setExit({ stop: { t: 'low', n } }))}<span className="muted">candles, com o do sinal</span></>}
                 {exit.stop?.t === 'atr' && <>{num('Vezes o ATR', exit.stop.k, (k) => setExit({ stop: { ...(exit.stop as { t: 'atr'; n: number; k: number }), k } }))}<span className="muted">× o ATR</span>{num('Candles do ATR', exit.stop.n, (n) => setExit({ stop: { ...(exit.stop as { t: 'atr'; n: number; k: number }), n } }))}</>}
                 {exit.stop?.t === 'setup' && <span className="muted">a menor mínima do passo 1 até o sinal</span>}
               </div>
+              {stopKind !== 'none' && (
+                <div className="condrow"><b>Se tocar</b>
+                  <select aria-label="Quando vender depois de tocar no stop loss" value={exit.stopAt ?? 'touch'} onChange={(e) => setExit({ stopAt: e.target.value === 'close' ? 'close' : undefined })}>
+                    <option value="touch">Vende na hora, no preço do stop</option><option value="close">Vende no fechamento do candle</option></select>
+                  <span className="muted">{exit.stopAt ? 'Em um dia de pânico, o fechamento pode ficar bem abaixo do stop: a perda deixa de ter tamanho certo.' : 'No diário, esperar o fechamento rendeu em média 0,1 ponto a mais por operação nas doze prontas.'}</span>
+                </div>)}
               <div className="condrow"><b>Stop gain</b>
                 <select aria-label="Tipo de stop gain" value={targetKind} onChange={(e) => setExit({ targetPct: null, target: undefined, ...TARGETS[e.target.value][1] })}>{Object.entries(TARGETS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
                 {exit.targetPct != null && <>{num('Stop gain em %', exit.targetPct, (targetPct) => setExit({ targetPct }))}<span className="muted">%</span></>}

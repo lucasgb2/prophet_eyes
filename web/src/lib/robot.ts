@@ -1,6 +1,6 @@
 /** Robô de teste: opera sozinho os sinais de um indicador ou de uma estratégia, sem dinheiro. Funções puras. */
 import { entryLevels, type ExitPlan } from './backtest';
-import { INDICATORS, type IndicatorId } from './indicators';
+import { above, atLeast, INDICATORS, type IndicatorId } from './indicators';
 import { PERIOD_S } from './next-candle';
 import type { Strategy } from './strategy';
 import { COST } from './suggest';
@@ -23,7 +23,9 @@ export type RobotTrade = {
 };
 
 /** Stop, alvo (em preço) e candles comprado só existem nos robôs de estratégia. */
-export type RobotPosition = { entryTime: number; entryPrice: number; qty: number; stop?: number | null; target?: number | null; bars?: number };
+export type RobotPosition = { entryTime: number; entryPrice: number; qty: number; stop?: number | null; target?: number | null; bars?: number;
+  /** Candle em formação que já tocou no stop de uma estratégia que só vende no fechamento: o aviso sai uma vez. */
+  touched?: number };
 
 export type RobotState = {
   cash: number;
@@ -41,7 +43,9 @@ export type RobotState = {
   curve: [number, number, number][];
 };
 
-export type RobotEvent = { type: 'buy'; price: number; qty: number; stop?: number | null; target?: number | null } | { type: 'sell'; trade: RobotTrade };
+export type RobotEvent = { type: 'buy'; price: number; qty: number; stop?: number | null; target?: number | null } | { type: 'sell'; trade: RobotTrade }
+  /** Tocou no stop, e a venda fica para o fechamento deste candle. */
+  | { type: 'touch'; stop: number };
 
 export type Robot = {
   id: number; market: MarketId; env: 'production' | 'testnet'; symbol: string; timeframe: Timeframe;
@@ -89,10 +93,12 @@ function sell(s: RobotState, time: number, price: number, reason: string, cost: 
 
 /**
  * Processa os candles posteriores ao último fechado. `closed` = quantos candles do início já fecharam: só eles dão
- * sinal. A ordem sai na abertura do candle seguinte; stop loss é conferido antes do stop gain. Chamar de novo com o
+ * sinal. A ordem sai na abertura do candle seguinte; stop loss é conferido antes do stop gain, e tocar no stop gain não basta: o
+ * preço tem de passar dele (a ordem espera na fila). Chamar de novo com o
  * mesmo candle em formação não repete nada. Todo o saldo entra em cada compra.
  * `plan`: robô de estratégia. As saídas (stop, alvo, prazo e venda por condição) vêm dele, com as mesmas regras do teste no
- * histórico, e as de `cfg` não contam; de `sig` só valem as compras.
+ * histórico, e as de `cfg` não contam; de `sig` só valem as compras. Se ela vende no fechamento do candle que tocou no stop,
+ * o toque no candle em formação só avisa: a venda sai quando ele fecha.
  */
 export function advance(prev: RobotState, candles: Candle[], closed: number, sig: number[], cfg: RobotConfig, plan?: ExitPlan): { state: RobotState; events: RobotEvent[] } {
   const s: RobotState = { ...prev, curve: [...prev.curve] };
@@ -119,8 +125,12 @@ export function advance(prev: RobotState, candles: Candle[], closed: number, sig
       const { entryPrice } = s.position;
       const stop = plan ? s.position.stop ?? null : cfg.stopPct ? entryPrice * (1 - cfg.stopPct / 100) : null;
       const gain = plan ? s.position.target ?? plan.targetAt(i) : cfg.gainPct ? entryPrice * (1 + cfg.gainPct / 100) : null;
-      if (stop != null && c.low <= stop) out(c.time, Math.min(c.open, stop), 'stop loss');
-      else if (gain != null && c.high >= gain) out(c.time, Math.max(c.open, gain), 'stop gain');
+      if (stop != null && atLeast(stop, c.low)) {
+        if (!plan?.stopAtClose) out(c.time, Math.min(c.open, stop), 'stop loss');
+        else if (i < closed) out(c.time, c.close, 'stop loss, no fechamento');
+        else if (s.position.touched !== c.time) { s.position = { ...s.position, touched: c.time }; events.push({ type: 'touch', stop }); }
+      }
+      else if (gain != null && above(c.high, gain)) out(c.time, Math.max(c.open, gain), 'stop gain');
     }
 
     if (i >= closed) break;
